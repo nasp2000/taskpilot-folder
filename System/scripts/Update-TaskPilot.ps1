@@ -57,7 +57,7 @@ function Write-UpdateLog([string]$Line) {
 function Test-IsUpdateRel([string]$Rel) {
   $r = $Rel.Replace('\', '/')
   if ($r -eq 'index.html' -or $r -eq 'README.md' -or $r -eq 'LICENSE' -or $r -eq '.gitignore' -or $r -eq '.gitattributes') { return $true }
-  if ($r -eq 'System/task_templates.json' -or $r -eq 'System/task_templates.md' -or $r -eq 'System/agents.json') { return $true }
+  if ($r -eq 'System/task_templates.json' -or $r -eq 'System/task_templates.md' -or $r -eq 'System/agents.json' -or $r -eq 'System/runner.json') { return $true }
   if ($r -match '^System/(AGENT|CLONE|DOCGEN|PILOT|PORTABILITY|README|SETUP|plan_3_weeks|prompts|prompt_start)\.md$') { return $true }
   if ($r -match '^System/(scripts|automations|Skills|pilot|tests)/') { return $true }
   return $false

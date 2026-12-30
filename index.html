@@ -2760,8 +2760,10 @@
     var names = [];
     availableAgents().forEach(function (a) { if (a.kind === 'cli') names.push(a.name); });
     $('#agent-summary').textContent = (names.join(', ') || 'CLI agents') + ' · queued ' + queued + ' · running ' + running + ' · review ' + review;
-    if (lastAgentState && lastAgentState.taskId) {
-      $('#agent-detail').textContent = 'last: ' + lastAgentState.taskId + ' ' + (lastAgentState.state || '') + (lastAgentState.log ? ' · ' + lastAgentState.log : '');
+    if (lastAgentState && lastAgentState.state === 'HOLD') {
+      $('#agent-detail').textContent = 'policy hold: ' + (lastAgentState.holdReason || '') + ' · runs today ' + (lastAgentState.runsToday || 0) + (lastAgentState.dailyLimit ? '/' + lastAgentState.dailyLimit : '');
+    } else if (lastAgentState && lastAgentState.taskId) {
+      $('#agent-detail').textContent = 'last: ' + lastAgentState.taskId + ' ' + (lastAgentState.state || '') + (lastAgentState.log ? ' · ' + lastAgentState.log : '') + (lastAgentState.runsToday !== undefined ? ' · runs today ' + lastAgentState.runsToday + (lastAgentState.dailyLimit ? '/' + lastAgentState.dailyLimit : '') : '');
     } else {
       $('#agent-detail').textContent = 'Run agent now executes one TaskPilot runner pass.';
     }

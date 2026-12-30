@@ -36,7 +36,11 @@ On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Window
    field offers recommended models first (`recommendedModels` in `agents.json`) and all CLI models as suggestions.
    When agent selection is enabled the board shows an **Agents** panel: queued/running/review counts, last runner
    state (`GET /api/agent-status`), **Run agent now** (`POST /api/agent-run` -> background `-Once` pass) and Refresh.
-6. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
+6. Policy (`System/runner.json`): `dailyLimit` (0 = unlimited; counts started CLI runs per local day), and `peak`
+   (`enabled`, `start`/`end` `HH:mm`, `weekdays` `Mon..Sun`, `skipDuringPeak`, `blockedModelPatterns` wildcard model
+   patterns). Held tasks stay `NEW`/`REOPEN`; runner state becomes `HOLD` with `holdReason` (shown in the Agents panel);
+   explicit `-TaskId` also respects policy.
+7. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
    `TASKPILOT_OPENCODE_COMMAND`). The command is executed directly with arguments (no shell), `TASKPILOT_TASK_ID`,
    `TASKPILOT_ROOT`, `TASKPILOT_AGENT` are set; working directory is the TaskPilot root.
 

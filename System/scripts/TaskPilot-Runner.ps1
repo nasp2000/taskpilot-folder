@@ -36,8 +36,70 @@ function Write-RunnerLog([string]$Line) {
 }
 function Save-RunnerState($Obj) {
   if ($DryRun) { return }
+  $o = [ordered]@{}
+  if ($null -ne $Obj) { foreach ($k in @($Obj.Keys)) { $o[$k] = $Obj[$k] } }
+  if (-not $o.Contains("runsDate")) { $o["runsDate"] = $script:RunnerRunsDate }
+  if (-not $o.Contains("runsToday")) { $o["runsToday"] = $script:RunnerRunsToday }
+  if ($null -ne $script:RunnerPolicy) {
+    if (-not $o.Contains("dailyLimit")) { $o["dailyLimit"] = [int](Get-TaskPilotProp $script:RunnerPolicy "dailyLimit" 0) }
+    if (-not $o.Contains("peakNow")) { $o["peakNow"] = [bool]$script:RunnerPeakNow }
+  }
   $p = Join-Path (Join-Path (Join-Path $Root "System") "state") "runner-state.json"
-  Write-TaskPilotUtf8 $p (ConvertTo-Json -InputObject $Obj -Depth 8)
+  Write-TaskPilotUtf8 $p (ConvertTo-Json -InputObject $o -Depth 8)
+}
+function Read-RunnerPolicy {
+  $p = Join-Path (Join-Path $Root "System") "runner.json"
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return (ConvertFrom-Json '{"dailyLimit":0,"peak":{"enabled":false}}') }
+  try { return (Read-TaskPilotUtf8 $p | ConvertFrom-Json) } catch { return (ConvertFrom-Json '{"dailyLimit":0,"peak":{"enabled":false}}') }
+}
+function Test-RunnerPeakNow($Policy, [datetime]$Now) {
+  $pk = Get-TaskPilotProp $Policy "peak" $null
+  if ($null -eq $pk -or -not (ConvertTo-TaskPilotBool (Get-TaskPilotProp $pk "enabled" $false))) { return $false }
+  $days = @(Get-TaskPilotProp $pk "weekdays" @("Mon","Tue","Wed","Thu","Fri"))
+  $dayNames = @("Sun","Mon","Tue","Wed","Thu","Fri","Sat")
+  $todayName = $dayNames[[int]$Now.DayOfWeek]
+  $isDay = $false
+  foreach ($d in $days) { if ([string]$d -ieq $todayName) { $isDay = $true; break } }
+  if (-not $isDay) { return $false }
+  try {
+    $s = [datetime]::ParseExact($Now.ToString("yyyy-MM-dd") + " " + [string](Get-TaskPilotProp $pk "start" "09:00"), "yyyy-MM-dd HH:mm", $Inv).TimeOfDay
+    $e = [datetime]::ParseExact($Now.ToString("yyyy-MM-dd") + " " + [string](Get-TaskPilotProp $pk "end" "17:00"), "yyyy-MM-dd HH:mm", $Inv).TimeOfDay
+  } catch { return $false }
+  $t = $Now.TimeOfDay
+  if ($s -le $e) { return ($t -ge $s -and $t -lt $e) }
+  return ($t -ge $s -or $t -lt $e)
+}
+function Get-RunnerPolicyHold($Task, $Policy, [datetime]$Now) {
+  $pk = Get-TaskPilotProp $Policy "peak" $null
+  if ($null -ne $pk -and (Test-RunnerPeakNow $Policy $Now)) {
+    if (ConvertTo-TaskPilotBool (Get-TaskPilotProp $pk "skipDuringPeak" $false)) { return "peak" }
+    $model = [string](Get-TaskPilotProp $Task "model" "")
+    if ($model) {
+      foreach ($pat in @(Get-TaskPilotProp $pk "blockedModelPatterns" @())) {
+        $rx = [regex]::Escape([string]$pat).Replace('\*', '.*')
+        if ($model -imatch ('^' + $rx + '$')) { return ("model " + $model + " blocked during peak") }
+      }
+    }
+  }
+  $limit = 0
+  try { $limit = [int](Get-TaskPilotProp $Policy "dailyLimit" 0) } catch { $limit = 0 }
+  if ($limit -gt 0 -and $script:RunnerRunsToday -ge $limit) { return ("daily limit reached (" + $limit + ")") }
+  return ""
+}
+function Initialize-RunnerPolicy {
+  $script:RunnerPolicy = Read-RunnerPolicy
+  $script:RunnerRunsDate = (Get-Date).ToString("yyyy-MM-dd", $Inv)
+  $script:RunnerRunsToday = 0
+  $sp = Join-Path (Join-Path (Join-Path $Root "System") "state") "runner-state.json"
+  if (Test-Path -LiteralPath $sp -PathType Leaf) {
+    try {
+      $old = Read-TaskPilotUtf8 $sp | ConvertFrom-Json
+      if ([string](Get-TaskPilotProp $old "runsDate" "") -eq $script:RunnerRunsDate) {
+        try { $script:RunnerRunsToday = [int](Get-TaskPilotProp $old "runsToday" 0) } catch { $script:RunnerRunsToday = 0 }
+      }
+    } catch { }
+  }
+  $script:RunnerPeakNow = Test-RunnerPeakNow $script:RunnerPolicy (Get-Date)
 }
 function Get-RunnerPrompt($Task, $Agent) {
   $id = [string](Get-TaskPilotProp $Task 'id' '')
@@ -157,6 +219,7 @@ function Invoke-RunnerTask($Task, $Agent) {
     return $false
   }
   $claim = Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerClaim -Context @{ id = $id; agentName = $agentName; model = $model }
+  $script:RunnerRunsToday = [int]$script:RunnerRunsToday + 1
   $started = Get-Date
   $stamp = Get-RunnerStamp
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = 'RUNNING'; model = $model; startedAt = (Get-RunnerNowText) })
@@ -228,6 +291,7 @@ if ($ListModels) {
   }
 }
 
+Initialize-RunnerPolicy
 $mutex = New-Object System.Threading.Mutex($false, 'Local\TaskPilotRunner')
 $locked = $false
 try { $locked = $mutex.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
@@ -247,7 +311,25 @@ try {
       Write-Output "TaskPilot-Runner: no runnable CLI-agent tasks"
       return
     }
-    foreach ($c in $cands) { [void](Invoke-RunnerTask $c.Task $c.Agent) }
+    $nowCheck = Get-Date
+    $script:RunnerPeakNow = Test-RunnerPeakNow $script:RunnerPolicy $nowCheck
+    $ranCount = 0
+    $holds = @()
+    foreach ($c in $cands) {
+      $why = Get-RunnerPolicyHold $c.Task $script:RunnerPolicy $nowCheck
+      if ($why) { $holds += ([string](Get-TaskPilotProp $c.Task 'id' '') + ': ' + $why); continue }
+      [void](Invoke-RunnerTask $c.Task $c.Agent)
+      $ranCount++
+    }
+    if ($ranCount -eq 0 -and $holds.Count -gt 0) {
+      $reason = ($holds -join '; ')
+      [Console]::Out.WriteLine("TaskPilot-Runner: policy hold - " + $reason)
+      Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); state = 'HOLD'; holdReason = $reason; peakNow = [bool]$script:RunnerPeakNow })
+      return
+    }
+    if ($ranCount -gt 0 -and $holds.Count -gt 0) {
+      [Console]::Out.WriteLine("TaskPilot-Runner: policy hold - " + ($holds -join '; '))
+    }
   }
   if ($Loop -and -not $Once) {
     while ($true) {

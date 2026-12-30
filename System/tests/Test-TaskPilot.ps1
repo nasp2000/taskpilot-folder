@@ -107,11 +107,13 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   $t = [regex]::Match($h, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
   Test-Ok ($t.Success -and $null -ne ($t.Groups[1].Value | ConvertFrom-Json)) "index.html taskpilot-tasks JSON block valid"
   $tp = [regex]::Match($h, '(?s)<script id="taskpilot-templates" type="application/json">\s*(.*?)\s*</script>')
+  $embTpl = $tp.Groups[1].Value | ConvertFrom-Json
   $tplJson = Get-Content -Raw -LiteralPath (Join-Path $Root "System/task_templates.json") | ConvertFrom-Json
-  Test-Ok ($tp.Success -and (@($tp.Groups[1].Value | ConvertFrom-Json).Count -eq @($tplJson).Count)) "embedded templates count matches System/task_templates.json"
+  Test-Ok ($tp.Success -and ($embTpl.Count -eq $tplJson.Count)) "embedded templates count matches System/task_templates.json"
   $ag = [regex]::Match($h, '(?s)<script id="taskpilot-agents" type="application/json">\s*(.*?)\s*</script>')
+  $embAg = $ag.Groups[1].Value | ConvertFrom-Json
   $agJson = Get-Content -Raw -LiteralPath (Join-Path $Root "System/agents.json") | ConvertFrom-Json
-  Test-Ok ($ag.Success -and (@($ag.Groups[1].Value | ConvertFrom-Json).agents.Count -eq @($agJson.agents).Count)) "embedded agents count matches System/agents.json"
+  Test-Ok ($ag.Success -and ($embAg.agents.Count -eq $agJson.agents.Count)) "embedded agents count matches System/agents.json"
   $agents = @($agJson.agents)
   Test-Ok (@($agents | Where-Object { $_.id -eq 'copilot' -and @($_.platforms) -contains 'windows' -and @($_.platforms) -notcontains 'linux' }).Count -eq 1) "copilot registry is Windows-only"
   Test-Ok (@($agents | Where-Object { $_.id -eq 'opencode' -and $_.kind -eq 'cli' -and @($_.platforms) -contains 'windows' -and @($_.platforms) -contains 'linux' }).Count -eq 1) "opencode registry is CLI Windows+Linux"
@@ -184,7 +186,10 @@ Test-Run "MCP stdio protocol" {
   $out = ""
   try { if ($outTask.Wait(5000)) { $out = [string]$outTask.Result } } catch { }
   $replies = @($out -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
-  Test-Ok ($replies.Count -eq 4 -and $replies[0].result.serverInfo.name -eq "TaskPilot") "MCP initialize ignores notification and responds"
+  $initOk = $false
+  if ($replies.Count -eq 4) { try { $initOk = ([string]$replies[0].result.serverInfo.name -eq "TaskPilot") } catch { $initOk = $false } }
+  if (-not $initOk) { Write-Host ("  MCP debug count=" + $replies.Count + " first=" + (($replies[0] | ConvertTo-Json -Compress -Depth 8))) }
+  Test-Ok $initOk "MCP initialize ignores notification and responds"
   Test-Ok (@($replies[1].result.tools).Count -eq 9) "MCP tools/list exposes 9 tools"
   $listObj = ($replies[2].result.content[0].text | ConvertFrom-Json)
   Test-Ok ($replies[2].result.isError -eq $false -and $listObj.count -ge 1) "MCP tools/call taskpilot_list returns tasks"
@@ -256,6 +261,50 @@ Write-Output "fake ok"
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
   $blk = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T4" })[0]
   Test-Ok ($blk.missing -match "timed out") "timeout reason recorded in missing"
+}
+
+Test-Run "Runner policy (daily limit and peak hold)" {
+  $r = New-TempRoot
+  $fake = Join-Path $r "System/fake-agent.ps1"
+  Write-TestText $fake @'
+$root = $env:TASKPILOT_ROOT; $id = $env:TASKPILOT_TASK_ID
+$dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirectory($dir)
+[System.IO.File]::WriteAllText((Join-Path $dir ($id + "_out.txt")), "ok")
+'@
+  $agPath = Join-Path $r "System/agents.json"
+  $ag = Get-Content -Raw -LiteralPath $agPath | ConvertFrom-Json
+  foreach ($a in @($ag.agents)) { if ($a.id -eq "opencode") { $a.command = $script:PS; $a.commandPaths = @(); $a.args = @("-NoProfile", "-File", $fake, "run") } }
+  Write-TestText $agPath (ConvertTo-Json -InputObject $ag -Depth 10)
+  $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
+  $runner = Join-Path $r "System/scripts/TaskPilot-Runner.ps1"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"One","folder":"Excel","request":"x","agent":"opencode"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Two","folder":"Excel","request":"x","agent":"opencode"}'))
+  Write-TestText (Join-Path $r "System/runner.json") '{"schema":"taskpilot.runner.v1","dailyLimit":1,"peak":{"enabled":false}}'
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $tasks = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T1 -> DONE" -and $res.StdOut -match "policy hold" -and ($tasks | Where-Object { $_.id -eq "T2" }).state -eq "NEW") "dailyLimit stops after one run and leaves next task queued"
+  $st = Get-Content -Raw -LiteralPath (Join-Path $r "System/state/runner-state.json") | ConvertFrom-Json
+  Test-Ok ($st.runsToday -eq 1 -and $st.dailyLimit -eq 1) "runner-state tracks runsToday/dailyLimit"
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T2")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $t2 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T2" })[0]
+  Test-Ok ($t2.state -eq "NEW" -and $res.StdOut -match "policy hold" -and $res.StdOut -match "daily limit") "dailyLimit persists across invocations"
+  $now = Get-Date
+  $dayNames = @("Sun","Mon","Tue","Wed","Thu","Fri","Sat")
+  $today = $dayNames[[int]$now.DayOfWeek]
+  $start = $now.AddHours(-1).ToString("HH:mm")
+  $end = $now.AddHours(1).ToString("HH:mm")
+  $peakJson = ConvertTo-Json -Compress -InputObject @{ schema = "taskpilot.runner.v1"; dailyLimit = 0; peak = @{ enabled = $true; start = $start; end = $end; weekdays = @($today); skipDuringPeak = $true; blockedModelPatterns = @() } }
+  Write-TestText (Join-Path $r "System/runner.json") $peakJson
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T2")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $t2 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T2" })[0]
+  $st = Get-Content -Raw -LiteralPath (Join-Path $r "System/state/runner-state.json") | ConvertFrom-Json
+  Test-Ok ($t2.state -eq "NEW" -and $res.StdOut -match "policy hold" -and $res.StdOut -match "peak" -and $st.state -eq "HOLD") "peak skipDuringPeak holds queued task and reports HOLD"
+  Write-TestText (Join-Path $r "System/runner.json") '{"schema":"taskpilot.runner.v1","dailyLimit":0,"peak":{"enabled":false}}'
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T2")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T2 -> DONE") "task runs after policy hold clears"
 }
 
 Test-Run "Watcher skips OpenCode tasks and invokes runner" {

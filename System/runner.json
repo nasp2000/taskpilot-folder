@@ -1,0 +1,12 @@
+{
+  "schema": "taskpilot.runner.v1",
+  "dailyLimit": 0,
+  "peak": {
+    "enabled": false,
+    "start": "09:00",
+    "end": "17:00",
+    "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    "skipDuringPeak": false,
+    "blockedModelPatterns": []
+  }
+}
