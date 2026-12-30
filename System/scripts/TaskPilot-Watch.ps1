@@ -503,6 +503,28 @@ function Invoke-Scan {
   }
   if (-not $scheduleOpen) { Write-Host ("[" + $nowText + "] manual Run now: schedule closed ignored") }
 
+  # Optional CLI agents (e.g. OpenCode): if a declared CLI-agent task is queued, run the TaskPilot runner now.
+  $cliPending = $false
+  foreach ($ct in @($data.tasks)) {
+    if ($null -eq $ct) { continue }
+    if (@('NEW','REOPEN') -notcontains ([string]$ct.state).ToUpperInvariant()) { continue }
+    $ca = [string]$ct.agent
+    if (-not [string]::IsNullOrWhiteSpace($ca) -and $ca -ine 'copilot') { $cliPending = $true; break }
+  }
+  if ($cliPending -and -not $DryRun) {
+    $runnerScript = Join-Path $PSScriptRoot "TaskPilot-Runner.ps1"
+    if (Test-Path -LiteralPath $runnerScript -PathType Leaf) {
+      try {
+        $runnerOut = & $runnerScript -Root $Root -Once 2>&1 | Out-String
+        if ($runnerOut.Trim()) { Write-Host $runnerOut.Trim() }
+        try { $data = Get-TaskData } catch { }
+      } catch {
+        Add-WatchLog ("- " + $nowText + " | WATCH_ERROR runner: " + $_.Exception.Message)
+        Write-Host ("[" + $nowText + "] WATCH_ERROR runner: " + $_.Exception.Message)
+      }
+    }
+  }
+
   # Keep DONE handover sidecars in Done/<folder>/T<n>.handover.md in sync (read-only in DryRun).
   try {
     if ($DryRun) { [void](Sync-TaskPilotHandovers -Root $Root -Data $data -DryRun) }
@@ -589,6 +611,8 @@ function Invoke-Scan {
     if ($null -eq $t) { continue }
     $state = ([string]$t.state).ToUpperInvariant()
     if (@("NEW", "STARTED", "IN_PROGRESS", "REOPEN") -notcontains $state) { continue }
+    $taskAgent = [string]$t.agent
+    if (-not [string]::IsNullOrWhiteSpace($taskAgent) -and $taskAgent -ine 'copilot') { continue }
     if (-not [string]::IsNullOrWhiteSpace([string]$t.notBefore)) {
       if ([string]$t.notBefore -gt $today) { continue }
     }

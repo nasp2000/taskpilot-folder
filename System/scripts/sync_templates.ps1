@@ -29,6 +29,31 @@ if ($m.Success) {
   $block = "`n`n<script id=`"taskpilot-templates`" type=`"application/json`">`n" + $body + "`n</script>"
   $text = $text.Substring(0, $am.Index + $am.Length) + $block + $text.Substring($am.Index + $am.Length)
 }
+# Embed System/agents.json too (block id="taskpilot-agents"): extensible agent registry.
+$agentsPath = Join-Path $root 'System/agents.json'
+$agents = @()
+if (Test-Path -LiteralPath $agentsPath -PathType Leaf) {
+  $agentsObj = [System.IO.File]::ReadAllText($agentsPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+  $agents = @($agentsObj.agents)
+  if ($agents.Count -eq 0) { [Console]::Error.WriteLine('agents.json must define at least one agent'); exit 1 }
+  foreach ($a in $agents) {
+    foreach ($k in @('id', 'name', 'kind', 'platforms')) {
+      if ($null -eq $a.PSObject.Properties[$k]) { [Console]::Error.WriteLine(("agent missing key '{0}'" -f $k)); exit 1 }
+    }
+  }
+  $abody = (ConvertTo-Json -InputObject $agentsObj -Depth 12).Replace('</', '<\/')
+  $apattern = '(?s)(<script id="taskpilot-agents" type="application/json">)[\s\S]*?(</script>)'
+  $am2 = [regex]::Match($text, $apattern)
+  if ($am2.Success) {
+    $anew = $am2.Groups[1].Value + "`n" + $abody + "`n" + $am2.Groups[2].Value
+    $text = $text.Substring(0, $am2.Index) + $anew + $text.Substring($am2.Index + $am2.Length)
+  } else {
+    $tm = [regex]::Match($text, '(?s)(<script id="taskpilot-templates" type="application/json">[\s\S]*?</script>)')
+    if (-not $tm.Success) { [Console]::Error.WriteLine('templates JSON block not found in index.html'); exit 1 }
+    $ablock = "`n`n<script id=`"taskpilot-agents`" type=`"application/json`">`n" + $abody + "`n</script>"
+    $text = $text.Substring(0, $tm.Index + $tm.Length) + $ablock + $text.Substring($tm.Index + $tm.Length)
+  }
+}
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($htmlPath, $text, $utf8)
-Write-Host ("embedded {0} templates into index.html" -f @($tpl).Count)
+Write-Host ("embedded {0} templates and {1} agents into index.html" -f @($tpl).Count, @($agents).Count)

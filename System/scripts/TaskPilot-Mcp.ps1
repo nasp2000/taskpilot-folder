@@ -293,6 +293,8 @@ function Get-TaskPilotToolDefinitions {
           notes = [ordered]@{ type = 'string'; description = 'Extra notes (optional).' }
           notBefore = [ordered]@{ type = 'string'; description = 'Earliest date YYYY-MM-DD (optional).' }
           requiresReview = [ordered]@{ type = 'boolean'; description = $reviewNote }
+          agent = [ordered]@{ type = 'string'; description = 'Execution agent id from System/agents.json (default copilot).' }
+          model = [ordered]@{ type = 'string'; description = 'Optional model for CLI agents (e.g. OpenCode provider/model).' }
         }
         required = @('title')
       }

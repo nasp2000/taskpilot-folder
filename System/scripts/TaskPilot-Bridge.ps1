@@ -49,6 +49,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "TaskPilot-Core.ps1")
 if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 }
@@ -289,6 +290,18 @@ function Handle-Request($Stream, $Req) {
   $token = ""
   if ($headers.ContainsKey("x-taskpilot")) { $token = [string]$headers["x-taskpilot"] }
   if ($token -ne "1") { Send-Json $Stream 403 @{ ok = $false; error = "missing X-TaskPilot header" }; return }
+
+  $am = [regex]::Match($path, '^/api/agent-models/([A-Za-z0-9_.-]+)$')
+  if ($am.Success) {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $m = Get-TaskPilotAgentModels $Root $am.Groups[1].Value
+      Send-Json $Stream 200 @{ ok = $true; agent = $m.Agent; executable = $m.Executable; models = @($m.Models); recommended = @($m.Recommended) }
+    } catch {
+      Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message }
+    }
+    return
+  }
 
   if ($path -eq "/api/block") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }

@@ -1,0 +1,41 @@
+# Optional execution agents (Copilot / OpenCode / future agents)
+
+TaskPilot core needs no external agent: the existing watcher handles Copilot tasks. Optional agents are configured in
+`System/agents.json` (embedded in `index.html` as `taskpilot-agents` by `System/scripts/sync_templates.ps1`).
+
+## Built-in registry
+
+| Agent | `platforms` | Kind | Behaviour |
+|---|---|---|---|
+| `copilot` | `windows` | `copilot` | Existing Microsoft 365 Copilot watcher prompt/auto-paste flow. |
+| `opencode` | `windows`, `linux` | `cli` | Runs `opencode run` per task via `TaskPilot-Runner.ps1` (no shell). |
+
+On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Windows-only in the default registry); on
+**Windows** it lists Copilot and OpenCode. To add another service/agent, add an entry to `agents.json` with `id`, `name`,
+`kind`, `platforms`, and (for `kind: "cli"`) `command`/`commandPaths`, `args`, optional `modelArgs`, `titleArgs`,
+`modelsArgs`, `timeoutMinutes`, `recommendedModels`; run `sync_templates.ps1`.
+
+## Enabling and using
+
+1. In **Copilot settings → Enable execution agent selection**, choose the default agent (options depend on this OS).
+2. In **New request / Rewrite**, select the agent (and optional model for CLI agents; empty = CLI default). Tasks store
+   `agent` and `model` in the JSON board; legacy tasks without `agent` behave as Copilot.
+3. Copilot tasks are processed by `TaskPilot-Watch.ps1` (non-Copilot tasks are skipped by the Copilot watcher).
+   CLI-agent tasks are processed by `System/scripts/TaskPilot-Runner.ps1`:
+   - automatically when the watcher runs (`TaskPilot-Watch.ps1` invokes `-Once` only if a runnable CLI-agent task exists);
+   - manually: `pwsh -NoProfile -File System/scripts/TaskPilot-Runner.ps1 -Root <root> -Once [-DryRun]`
+     (Windows: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\TaskPilot-Runner.ps1 ...`);
+   - continuous: `-Loop -IntervalSeconds 60`; optional task `-TaskId T1`, `-AgentId opencode`, `-TimeoutSeconds`.
+4. The runner claims the task (`STARTED`, attempts++, claimedAt), launches the CLI in the folder root, writes
+   `System/logs/runs/T<n>-YYYYMMDD-HHMMSS.log`, updates the board (`DONE`/`REVIEW`/`BLOCKED`), syncs
+   `Done/<folder>/T<n>.handover.md`, and records `System/logs/runner.log` + `System/state/runner-state.json` (gitignored).
+   Missing CLI command or failed/timed-out run leaves the task `BLOCKED` with the log path in `missing`; review tasks
+   stop in `REVIEW` and wait for Approve/Reject.
+5. Models: `GET /api/agent-models/<agent>` (bridge or web, header `X-TaskPilot: 1`) or
+   `TaskPilot-Runner.ps1 -ListModels -AgentId opencode` lists models from the agent CLI (`modelsArgs`); the board model
+   field offers recommended models first (`recommendedModels` in `agents.json`) and all CLI models as suggestions.
+6. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
+   `TASKPILOT_OPENCODE_COMMAND`). The command is executed directly with arguments (no shell), `TASKPILOT_TASK_ID`,
+   `TASKPILOT_ROOT`, `TASKPILOT_AGENT` are set; working directory is the TaskPilot root.
+
+No Tarefas/Python/hermes files are used. All paths derive from `-Root`; runner state/logs are runtime-only and gitignored.

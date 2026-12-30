@@ -138,6 +138,8 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   $review = $false
   if ($Props.ContainsKey('requiresReview')) { $review = ConvertTo-TaskPilotBool $Props['requiresReview'] }
   elseif ($RootPath) { $review = Get-TaskPilotTemplateReviewDefault $RootPath $template }
+  $agent = if ($Props.ContainsKey('agent') -and -not [string]::IsNullOrWhiteSpace([string]$Props['agent'])) { ([string]$Props['agent']).Trim() } else { 'copilot' }
+  $model = if ($Props.ContainsKey('model') -and $Props['model']) { ([string]$Props['model']).Trim() } else { '' }
   $id = Get-TaskPilotNextId $Data
   $task = [pscustomobject]([ordered]@{
     id = $id
@@ -170,6 +172,8 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
     createdAt = $now
     updatedAt = $now
     requiresReview = $review
+    agent = $agent
+    model = $model
   })
   $list = New-Object System.Collections.ArrayList
   foreach ($t in @(Get-TaskPilotTasks $Data)) { [void]$list.Add($t) }
@@ -178,7 +182,7 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   return $task
 }
 function Get-TaskPilotSummary($Task) {
-  $keys = @('id','title','template','state','type','folder','tools','requester','priority','notBefore','request','criteria','reopenNote','output','lastProgress','missing','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','createdAt','updatedAt','requiresReview')
+  $keys = @('id','title','template','state','type','folder','tools','requester','priority','notBefore','request','criteria','reopenNote','output','lastProgress','missing','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','createdAt','updatedAt','requiresReview','agent','model')
   $o = [ordered]@{}
   foreach ($k in $keys) { $o[$k] = Get-TaskPilotProp $Task $k $null }
   return $o
@@ -348,6 +352,138 @@ function Sync-TaskPilotHandovers {
     }
   }
   return $changed.ToArray()
+}
+
+function Get-TaskPilotAgents([string]$RootPath) {
+  $p = Join-Path (Join-Path $RootPath 'System') 'agents.json'
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return @() }
+  try {
+    $o = Read-TaskPilotUtf8 $p | ConvertFrom-Json
+    $a = Get-TaskPilotProp $o 'agents' $null
+    if ($null -eq $a) { return @() }
+    return @($a)
+  } catch { return @() }
+}
+function Get-TaskPilotAgent([string]$RootPath, [string]$AgentId) {
+  if ([string]::IsNullOrWhiteSpace($AgentId)) { $AgentId = 'copilot' }
+  foreach ($a in @(Get-TaskPilotAgents $RootPath)) {
+    if ([string](Get-TaskPilotProp $a 'id' '') -ieq $AgentId) { return $a }
+  }
+  return $null
+}
+function Test-TaskPilotAgentOnHost($Agent) {
+  $plat = if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { 'windows' } else { 'linux' }
+  $list = @(Get-TaskPilotProp $Agent 'platforms' @())
+  foreach ($p in $list) { if ([string]$p -ieq $plat) { return $true } }
+  return $false
+}
+function Find-TaskPilotAgentCommand([string]$RootPath, $Agent) {
+  if ($null -eq $Agent) { return $null }
+  $id = [string](Get-TaskPilotProp $Agent 'id' '')
+  $envName = 'TASKPILOT_' + ($id.ToUpperInvariant() -replace '[^A-Z0-9]', '_') + '_COMMAND'
+  $ev = [Environment]::GetEnvironmentVariable($envName)
+  if ($ev -and (Test-Path -LiteralPath $ev -PathType Leaf)) { return ([System.IO.Path]::GetFullPath($ev)) }
+  foreach ($cand in @(Get-TaskPilotProp $Agent 'commandPaths' @())) {
+    $c = [string]$cand
+    if (-not $c) { continue }
+    if ($c.StartsWith('~/') -or $c.StartsWith('~\')) { $c = Join-Path $HOME $c.Substring(2) }
+    if (Test-Path -LiteralPath $c -PathType Leaf) { return ([System.IO.Path]::GetFullPath($c)) }
+  }
+  $cmd = [string](Get-TaskPilotProp $Agent 'command' '')
+  if (-not $cmd) { return $null }
+  if ([System.IO.Path]::IsPathRooted($cmd) -or $cmd -match '[\\/]') {
+    $c = $cmd
+    if ($c.StartsWith('~/') -or $c.StartsWith('~\')) { $c = Join-Path $HOME $c.Substring(2) }
+    if (Test-Path -LiteralPath $c -PathType Leaf) { return ([System.IO.Path]::GetFullPath($c)) }
+  }
+  $gc = Get-Command $cmd -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($gc -and $gc.Source -and (Test-Path -LiteralPath $gc.Source -PathType Leaf)) { return $gc.Source }
+  return $null
+}
+function ConvertTo-TaskPilotArgString([string]$Arg) {
+  if ($null -eq $Arg) { return '""' }
+  if ($Arg.Length -eq 0) { return '""' }
+  if ($Arg -notmatch '[\s"]') { return $Arg }
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append('"')
+  $bs = 0
+  foreach ($ch in $Arg.ToCharArray()) {
+    if ($ch -eq '\') { $bs++; continue }
+    if ($ch -eq '"') {
+      if ($bs -gt 0) { [void]$sb.Append([char]'\', [int]($bs * 2)) }
+      [void]$sb.Append([char]'\', 1); [void]$sb.Append([char]'"'); $bs = 0; continue
+    }
+    if ($bs -gt 0) { [void]$sb.Append('\', $bs); $bs = 0 }
+    [void]$sb.Append($ch)
+  }
+  if ($bs -gt 0) { [void]$sb.Append([char]'\', [int]($bs * 2)) }
+  [void]$sb.Append('"')
+  return $sb.ToString()
+}
+function Invoke-TaskPilotProcess {
+  param([string]$FilePath, [string[]]$Arguments = @(), [string]$WorkingDirectory = "", [int]$TimeoutSeconds = 30, [hashtable]$Environment = @{})
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $FilePath
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.CreateNoWindow = $true
+  if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
+  foreach ($k in @($Environment.Keys)) {
+    try { $psi.EnvironmentVariables[[string]$k] = [string]$Environment[$k] } catch { }
+  }
+  $usedArgList = $false
+  try {
+    if ($null -ne $psi.ArgumentList) {
+      foreach ($a in @($Arguments)) { [void]$psi.ArgumentList.Add([string]$a) }
+      $usedArgList = $true
+    }
+  } catch { $usedArgList = $false }
+  if (-not $usedArgList) {
+    $quoted = @()
+    foreach ($a in @($Arguments)) { $quoted += (ConvertTo-TaskPilotArgString ([string]$a)) }
+    $psi.Arguments = ($quoted -join ' ')
+  }
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $outTask = $p.StandardOutput.ReadToEndAsync()
+  $errTask = $p.StandardError.ReadToEndAsync()
+  $ms = [Math]::Max(1000, [int]$TimeoutSeconds * 1000)
+  $exited = $p.WaitForExit($ms)
+  $timedOut = $false
+  if (-not $exited) {
+    $timedOut = $true
+    $win = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+    try {
+      if ($win) { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null }
+      else { & pkill -TERM -P $p.Id 2>$null; Start-Sleep -Milliseconds 200; & pkill -KILL -P $p.Id 2>$null; try { $p.Kill() } catch { } }
+    } catch { try { $p.Kill() } catch { } }
+    try { [void]$p.WaitForExit(5000) } catch { }
+  }
+  $outText = ""; $errText = ""
+  try { if ($outTask.Wait(5000)) { $outText = [string]$outTask.Result } } catch { }
+  try { if ($errTask.Wait(5000)) { $errText = [string]$errTask.Result } } catch { }
+  $code = -1
+  try { if ($p.HasExited) { $code = [int]$p.ExitCode } } catch { }
+  try { $p.Dispose() } catch { }
+  return [pscustomobject]@{ ExitCode = $code; StdOut = $outText; StdErr = $errText; TimedOut = $timedOut }
+}
+function Get-TaskPilotAgentModels([string]$RootPath, [string]$AgentId) {
+  $agent = Get-TaskPilotAgent $RootPath $AgentId
+  if ($null -eq $agent) { throw ("agent not found: " + $AgentId) }
+  if ([string](Get-TaskPilotProp $agent 'kind' '') -ine 'cli') { throw ("agent is not a CLI agent: " + $AgentId) }
+  $exe = Find-TaskPilotAgentCommand $RootPath $agent
+  if (-not $exe) { throw ("command not found for agent " + $AgentId) }
+  $argsList = @()
+  foreach ($a in @(Get-TaskPilotProp $agent 'modelsArgs' @('models'))) { $argsList += [string]$a }
+  $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argsList -WorkingDirectory $RootPath -TimeoutSeconds 20
+  if ($res.TimedOut -or $res.ExitCode -ne 0) { throw ("models command failed (exit " + $res.ExitCode + "): " + (($res.StdErr + " " + $res.StdOut).Trim())) }
+  $models = New-Object System.Collections.ArrayList
+  foreach ($line in [regex]::Split($res.StdOut, '\r?\n')) {
+    $l = $line.Trim()
+    if ($l) { [void]$models.Add($l) }
+  }
+  $rec = @(); foreach ($r in @(Get-TaskPilotProp $agent 'recommendedModels' @())) { if ([string]$r) { $rec += [string]$r } }
+  return [pscustomobject]@{ Agent = $AgentId; Executable = $exe; Models = @($models.ToArray()); Recommended = @($rec) }
 }
 
 function Lock-TaskPilotBoardWrite([int]$TimeoutMs = 30000) {

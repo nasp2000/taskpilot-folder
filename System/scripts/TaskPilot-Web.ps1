@@ -11,6 +11,7 @@ param(
   [string]$WebPassHash = ""
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "TaskPilot-Core.ps1")
 if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../.."))
 }
@@ -177,6 +178,18 @@ function Handle-WebRequest($Stream, $Req) {
     Send-WebJson $Stream 200 @{ ok = $true; bridge = "TaskPilot-Web"; network = $true; port = $Port; windows = $onWindows; auth = $true }
     return
   }
+  $am = [regex]::Match($path, '^/api/agent-models/([A-Za-z0-9_.-]+)$')
+  if ($am.Success) {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $m = Get-TaskPilotAgentModels $Root $am.Groups[1].Value
+      Send-WebJson $Stream 200 @{ ok = $true; agent = $m.Agent; executable = $m.Executable; models = @($m.Models); recommended = @($m.Recommended) }
+    } catch {
+      Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message }
+    }
+    return
+  }
+
   if ($path -eq "/api/block") {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "index.html not found" }; return }

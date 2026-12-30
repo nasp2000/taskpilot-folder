@@ -432,6 +432,16 @@
     <div class="fld">
       <label class="check-row" for="f-review"><input id="f-review" type="checkbox"> Needs approval before DONE <span class="hint">(task stops in REVIEW for Approve / Reject)</span></label>
     </div>
+    <div class="fld hidden" id="f-agent-fld">
+      <label for="f-agent">Execution agent</label>
+      <select id="f-agent" name="agent"></select>
+      <div id="f-model-fld" class="fld hidden">
+        <label for="f-model">Model <span class="hint">(CLI agent; empty = default, recommended first)</span></label>
+        <input id="f-model" name="model" type="text" list="model-list" placeholder="auto / choose or type provider/model">
+        <datalist id="model-list"></datalist>
+      </div>
+      <span class="hint">Agents come from <code>System/agents.json</code>; only those available on this host are listed. Add more entries there to extend.</span>
+    </div>
     <div class="grid2">
       <div class="fld">
         <label for="f-priority">Priority</label>
@@ -575,6 +585,12 @@
         <label for="s-web-pass">Web page password</label>
         <input id="s-web-pass" type="password" autocomplete="new-password" maxlength="200" placeholder="set a password">
         <span class="hint">The password is not stored; only a SHA-256 hash is kept and used for HTTP Basic authentication.</span>
+      </div>
+      <label class="check-row" for="s-agents"><input id="s-agents" type="checkbox"> Enable execution agent selection <span class="hint">(optional)</span></label>
+      <div id="s-agent-opts" class="sched-grid hidden">
+        <label for="s-default-agent">Default execution agent</label>
+        <select id="s-default-agent"></select>
+        <span class="hint">Options come from <code>System/agents.json</code> and depend on this host. When enabled, each task can choose its agent and model; Copilot tasks keep using the watcher, CLI agents run through <code>System/scripts/TaskPilot-Runner.ps1</code>.</span>
       </div>
       <label class="check-row" id="s-awake-label" for="s-awake"><input id="s-awake" type="checkbox" checked> Keep this PC awake (invisible mouse nudge while idle)</label>
       <label class="check-row" id="s-autopaste-label" for="s-autopaste"><input id="s-autopaste" type="checkbox" checked> Open Copilot and paste/send the prompt automatically</label>
@@ -1278,6 +1294,58 @@
 ]
 </script>
 
+<script id="taskpilot-agents" type="application/json">
+{
+  "schema": "taskpilot.agents.v1",
+  "agents": [
+    {
+      "id": "copilot",
+      "name": "Copilot",
+      "kind": "copilot",
+      "platforms": [
+        "windows"
+      ],
+      "description": "Microsoft 365 Copilot via the TaskPilot watcher.",
+      "recommendedModels": []
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "kind": "cli",
+      "platforms": [
+        "windows",
+        "linux"
+      ],
+      "description": "Local OpenCode CLI agent.",
+      "command": "opencode",
+      "commandPaths": [
+        "~/.local/bin/opencode",
+        "~/.local/bin/opencode.exe",
+        "~/.opencode/bin/opencode",
+        "~/.opencode/bin/opencode.exe",
+        "~/AppData/Local/Programs/opencode/opencode.exe"
+      ],
+      "args": [
+        "run"
+      ],
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "titleArgs": [
+        "--title",
+        "{title}"
+      ],
+      "modelsArgs": [
+        "models"
+      ],
+      "timeoutMinutes": 30,
+      "recommendedModels": []
+    }
+  ]
+}
+</script>
+
 <script>
 (function () {
   'use strict';
@@ -1308,6 +1376,92 @@
   var TEMPLATE_BY_ID = {};
   TEMPLATES.forEach(function (t) { TEMPLATE_BY_ID[t.id] = t; });
   function templateName(id) { return TEMPLATE_BY_ID[id] ? TEMPLATE_BY_ID[id].name : ''; }
+  var AGENTS = [];
+  try {
+    var agentsEl = document.getElementById('taskpilot-agents');
+    if (agentsEl) {
+      var ao = JSON.parse(agentsEl.textContent) || {};
+      AGENTS = Array.isArray(ao.agents) ? ao.agents : (Array.isArray(ao) ? ao : []);
+    }
+  } catch (e) { AGENTS = []; }
+  if (!Array.isArray(AGENTS)) AGENTS = [];
+  var AGENT_BY_ID = {};
+  AGENTS.forEach(function (a) { if (a && a.id) AGENT_BY_ID[a.id] = a; });
+  function agentById(id) { return AGENT_BY_ID[id] || null; }
+  function agentName(id) { var a = AGENT_BY_ID[id]; return a ? a.name : (id || 'Copilot'); }
+  function availableAgents() {
+    var plat = isWindowsHost() ? 'windows' : 'linux';
+    return AGENTS.filter(function (a) {
+      if (!a || !a.id) return false;
+      if (!Array.isArray(a.platforms) || !a.platforms.length) return true;
+      return a.platforms.indexOf(plat) >= 0;
+    });
+  }
+  function populateAgentSelect(sel, selected, includeUnavailable) {
+    if (!sel) return;
+    var list = availableAgents();
+    var ids = {};
+    sel.innerHTML = '';
+    list.forEach(function (a) {
+      ids[a.id] = true;
+      var opt = document.createElement('option');
+      opt.value = a.id;
+      opt.textContent = a.name + (a.description ? ' — ' + a.description : '');
+      sel.appendChild(opt);
+    });
+    if (selected && !ids[selected] && includeUnavailable) {
+      var extra = document.createElement('option');
+      extra.value = selected;
+      extra.textContent = agentName(selected) + ' (unavailable on this host)';
+      sel.appendChild(extra);
+    }
+    if (selected) {
+      var found = false;
+      for (var i = 0; i < sel.options.length; i++) { if (sel.options[i].value === selected) { found = true; break; } }
+      if (found) sel.value = selected;
+      else if (sel.options.length) sel.value = sel.options[0].value;
+    } else if (sel.options.length) {
+      sel.value = sel.options[0].value;
+    }
+  }
+  var modelCache = {};
+  function fillModelList(aid) {
+    var dl = $('#model-list');
+    if (!dl) return;
+    var a = agentById(aid);
+    var rec = (a && Array.isArray(a.recommendedModels)) ? a.recommendedModels : [];
+    var all = rec.slice();
+    if (modelCache[aid]) modelCache[aid].forEach(function (m) { if (all.indexOf(m) < 0) all.push(m); });
+    dl.innerHTML = '';
+    all.forEach(function (m) {
+      var opt = document.createElement('option');
+      opt.value = m;
+      if (rec.indexOf(m) >= 0) opt.label = m + ' (recommended)';
+      dl.appendChild(opt);
+    });
+  }
+  function loadModelList(aid) {
+    var a = agentById(aid);
+    if (!a || a.kind !== 'cli') return;
+    fillModelList(aid);
+    if (modelCache[aid]) return;
+    try {
+      fetch('/api/agent-models/' + encodeURIComponent(aid), { headers: { 'X-TaskPilot': '1' } })
+        .then(function (r) { return r && r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || !Array.isArray(d.models)) return;
+          modelCache[aid] = d.models;
+          fillModelList(aid);
+        }).catch(function () { });
+    } catch (e) { }
+  }
+  function syncModelField() {
+    var aid = $('#f-agent') ? $('#f-agent').value : '';
+    var a = agentById(aid);
+    var show = !!(a && a.kind === 'cli' && !$('#f-agent-fld').classList.contains('hidden'));
+    $('#f-model-fld').classList.toggle('hidden', !show);
+    if (show) loadModelList(aid);
+  }
 
   var DATA;
   try {
@@ -1412,7 +1566,9 @@
           autoPaste: au.autoPaste !== false,
           web: au.web === true,
           webUser: typeof au.webUser === 'string' ? au.webUser : '',
-          webPassHash: typeof au.webPassHash === 'string' ? au.webPassHash : ''
+          webPassHash: typeof au.webPassHash === 'string' ? au.webPassHash : '',
+          agentChoice: au.agentChoice === true,
+          defaultAgent: typeof au.defaultAgent === 'string' && au.defaultAgent ? au.defaultAgent : 'copilot'
         };
       })(),
       maintenance: (function () {
@@ -1522,7 +1678,9 @@
       archivedAt: str(t.archivedAt),
       createdAt: str(t.createdAt),
       updatedAt: str(t.updatedAt),
-      requiresReview: t.requiresReview === true
+      requiresReview: t.requiresReview === true,
+      agent: str(t.agent) || 'copilot',
+      model: str(t.model)
     };
   }
   function findTask(id) {
@@ -1618,6 +1776,8 @@
       chips.push('<span class="chip' + (t.checkpointReady ? ' start' : '') + '">' + (t.checkpointReady ? 'Checkpoint ready' : 'Run active') + '</span>');
     }
     if (t.requiresReview) chips.push('<span class="chip">Approval required</span>');
+    if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip">Agent: ' + esc(agentName(t.agent)) + '</span>');
+    if (t.model && t.agent !== 'copilot') chips.push('<span class="chip">Model: ' + esc(t.model) + '</span>');
     chips.push('<span class="chip prio-' + esc(t.priority.toLowerCase()) + '">Priority: ' + esc(t.priority) + '</span>');
     chips.push('<span class="chip path">' + esc(pathLabel) + '</span>');
     if (t.notBefore) chips.push('<span class="chip start">Starts from ' + esc(t.notBefore) + '</span>');
@@ -1867,6 +2027,7 @@
     return out.join('\n');
   }
 
+  $('#f-agent').addEventListener('change', syncModelField);
   $('#f-template').addEventListener('change', function () {
     var editing = form.dataset.editing === '1';
     var current = editing ? findTask($('#f-id').value) : null;
@@ -1900,6 +2061,13 @@
     $('#f-checkpoint').value = editing ? task.checkpoint : '';
     $('#f-checkpoint-ready').checked = editing ? task.checkpointReady === true : false;
     $('#f-review').checked = editing ? task.requiresReview === true : false;
+    var ac = DATA.settings.automation && DATA.settings.automation.agentChoice === true;
+    var showAgent = ac || (editing && task.agent && task.agent !== 'copilot');
+    $('#f-agent-fld').classList.toggle('hidden', !showAgent);
+    var wantAgent = editing ? (task.agent || 'copilot') : ((DATA.settings.automation && DATA.settings.automation.defaultAgent) || 'copilot');
+    if (showAgent) populateAgentSelect($('#f-agent'), wantAgent, true);
+    $('#f-model').value = editing ? (task.model || '') : '';
+    syncModelField();
     formImages = editing && Array.isArray(task.images) ? task.images.map(function (im) { return { name: im.name, src: im.src }; }) : [];
     $('#f-images').value = '';
     renderFormImages();
@@ -1942,6 +2110,10 @@
       tplNotes = $('#f-notes').value.trim();
       requestVal = composeTemplateRequest(tpl, tplFields, tplSites, tplNotes);
     }
+    var acSave = DATA.settings.automation && DATA.settings.automation.agentChoice === true;
+    var chosenAgent = 'copilot';
+    if (!$('#f-agent-fld').classList.contains('hidden')) chosenAgent = $('#f-agent').value || 'copilot';
+    else if (id) { var prevT = findTask(id); if (prevT && prevT.agent) chosenAgent = prevT.agent; }
     var fields = {
       title: title,
       template: tplId,
@@ -1965,6 +2137,8 @@
       images: formImages.slice(),
       missing: $('#f-missing').value.trim(),
       requiresReview: $('#f-review').checked,
+      agent: chosenAgent,
+      model: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model').value.trim() : '',
       updatedAt: nowLocal()
     };
     var existing = id ? findTask(id) : null;
@@ -2113,6 +2287,11 @@
     syncWebAuthUI();
     $('#s-awake').checked = auSet.keepAwake !== false;
     $('#s-autopaste').checked = auSet.autoPaste !== false;
+    $('#s-agents').checked = auSet.agentChoice === true;
+    var avail = availableAgents();
+    var defAgent = auSet.defaultAgent || (avail[0] ? avail[0].id : 'copilot');
+    populateAgentSelect($('#s-default-agent'), defAgent, false);
+    syncAgentSettingsUI();
     renderBridgeStatus();
     if (bridgeMode) refreshBridgeStatus();
     var mnt = DATA.settings.maintenance || { enabled: true, days: ['Mon'], time: '08:00' };
@@ -2123,6 +2302,7 @@
     schedDlg.showModal();
   });
   $('#s-web').addEventListener('change', syncWebAuthUI);
+  $('#s-agents').addEventListener('change', syncAgentSettingsUI);
   $('#s-mode').addEventListener('change', updateSchedHelp);
   $('#s-start').addEventListener('input', updateSchedHelp);
   $('#s-end').addEventListener('input', updateSchedHelp);
@@ -2185,7 +2365,9 @@
           webUser: webWanted ? webUserVal : (prevAu.webUser || ''),
           webPassHash: webHashVal,
           keepAwake: winHost ? $('#s-awake').checked : prevAu.keepAwake !== false,
-          autoPaste: winHost ? $('#s-autopaste').checked : prevAu.autoPaste !== false
+          autoPaste: winHost ? $('#s-autopaste').checked : prevAu.autoPaste !== false,
+          agentChoice: $('#s-agents').checked,
+          defaultAgent: $('#s-default-agent').value || prevAu.defaultAgent || 'copilot'
         };
       })(),
       maintenance: { enabled: maintEnabled, days: maintDays, time: maintTime }
@@ -2531,6 +2713,16 @@
   function syncWebAuthUI() {
     var box = $('#s-web-auth'); var cb = $('#s-web');
     if (box && cb) box.classList.toggle('hidden', !cb.checked);
+  }
+  function syncAgentSettingsUI() {
+    var box = $('#s-agent-opts'); var cb = $('#s-agents');
+    if (box && cb) {
+      box.classList.toggle('hidden', !cb.checked);
+      if (cb.checked && $('#s-default-agent').options.length === 0) {
+        var auS = DATA.settings.automation || {};
+        populateAgentSelect($('#s-default-agent'), auS.defaultAgent || '', false);
+      }
+    }
   }
   function detectHostOS() {
     var text = '';

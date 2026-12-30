@@ -4,6 +4,7 @@ System/Software/*
 
 # Runtime logs and snapshots
 System/logs/*.log
+System/logs/runs/
 System/logs/archive/
 System/Archive/index-snapshots/
 System/Archive/state-snapshots/
@@ -16,6 +17,8 @@ System/state/teams-notified.json
 System/state/last-*.txt
 System/state/*.lock
 System/state/update-state.json
+System/state/runner-state.json
+System/state/agent-models.json
 
 # Generated per-folder skills/learning state
 System/instructions/*/

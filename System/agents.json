@@ -1,0 +1,49 @@
+{
+  "schema": "taskpilot.agents.v1",
+  "agents": [
+    {
+      "id": "copilot",
+      "name": "Copilot",
+      "kind": "copilot",
+      "platforms": [
+        "windows"
+      ],
+      "description": "Microsoft 365 Copilot via the TaskPilot watcher.",
+      "recommendedModels": []
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "kind": "cli",
+      "platforms": [
+        "windows",
+        "linux"
+      ],
+      "description": "Local OpenCode CLI agent.",
+      "command": "opencode",
+      "commandPaths": [
+        "~/.local/bin/opencode",
+        "~/.local/bin/opencode.exe",
+        "~/.opencode/bin/opencode",
+        "~/.opencode/bin/opencode.exe",
+        "~/AppData/Local/Programs/opencode/opencode.exe"
+      ],
+      "args": [
+        "run"
+      ],
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "titleArgs": [
+        "--title",
+        "{title}"
+      ],
+      "modelsArgs": [
+        "models"
+      ],
+      "timeoutMinutes": 30,
+      "recommendedModels": []
+    }
+  ]
+}
