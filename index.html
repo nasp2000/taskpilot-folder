@@ -371,6 +371,19 @@
     </div>
   </section>
 
+  <section class="schedule hidden" id="agent-panel" aria-label="Agent runner">
+    <div class="sched-main">
+      <span class="sched-icon"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg></span>
+      <span class="sched-label">Agents</span>
+      <span class="sched-summary" id="agent-summary"></span>
+      <span class="sched-detail" id="agent-detail"></span>
+    </div>
+    <div class="sched-side">
+      <button type="button" class="btn sm primary" id="btn-agent-run" title="Run one TaskPilot runner pass now">Run agent now</button>
+      <button type="button" class="btn sm" id="btn-agent-refresh">Refresh</button>
+    </div>
+  </section>
+
   <div class="toolbar">
     <div class="tabs" id="tabs" role="group" aria-label="Task filter"></div>
     <div class="toolbar-side">
@@ -1889,6 +1902,7 @@
 
   function renderAll() {
     renderSchedule();
+    renderAgentPanel();
     renderTabs();
     renderWarnings();
     renderList();
@@ -2270,6 +2284,9 @@
       btn.innerHTML = oldHtml;
     }
   });
+  $('#btn-agent-run').addEventListener('click', runAgentNow);
+  $('#btn-agent-refresh').addEventListener('click', function () { refreshAgentStatus(); renderAgentPanel(); });
+  setInterval(refreshAgentStatus, 4000);
   $('#btn-schedule').addEventListener('click', function () {
     $('#s-mode').value = DATA.settings.schedule.mode;
     $('#s-start').value = DATA.settings.schedule.start;
@@ -2724,6 +2741,52 @@
       }
     }
   }
+  var lastAgentState = null;
+  function agentPanelVisible() {
+    var ac = DATA.settings && DATA.settings.automation && DATA.settings.automation.agentChoice === true;
+    var hasCli = DATA.tasks.some(function (t) { return t.agent && t.agent !== 'copilot'; });
+    return !!(ac || hasCli);
+  }
+  function renderAgentPanel() {
+    var panel = $('#agent-panel');
+    if (!panel) return;
+    var vis = agentPanelVisible();
+    panel.classList.toggle('hidden', !vis);
+    if (!vis) return;
+    var cli = DATA.tasks.filter(function (t) { return t.agent && t.agent !== 'copilot'; });
+    var queued = cli.filter(function (t) { return t.state === 'NEW' || t.state === 'REOPEN'; }).length;
+    var running = cli.filter(function (t) { return t.state === 'STARTED' || t.state === 'IN_PROGRESS'; }).length;
+    var review = cli.filter(function (t) { return t.state === 'REVIEW'; }).length;
+    var names = [];
+    availableAgents().forEach(function (a) { if (a.kind === 'cli') names.push(a.name); });
+    $('#agent-summary').textContent = (names.join(', ') || 'CLI agents') + ' · queued ' + queued + ' · running ' + running + ' · review ' + review;
+    if (lastAgentState && lastAgentState.taskId) {
+      $('#agent-detail').textContent = 'last: ' + lastAgentState.taskId + ' ' + (lastAgentState.state || '') + (lastAgentState.log ? ' · ' + lastAgentState.log : '');
+    } else {
+      $('#agent-detail').textContent = 'Run agent now executes one TaskPilot runner pass.';
+    }
+  }
+  function refreshAgentStatus() {
+    if (!agentPanelVisible()) return;
+    if (!(typeof bridgeMode !== 'undefined' && bridgeMode) && !/^https?:$/.test(location.protocol)) return;
+    try {
+      fetch('/api/agent-status', { headers: { 'X-TaskPilot': '1' } })
+        .then(function (r) { return r && r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (d && d.ok) { lastAgentState = d.state || null; renderAgentPanel(); }
+        }).catch(function () { });
+    } catch (e) { }
+  }
+  function runAgentNow() {
+    if (!(typeof bridgeMode !== 'undefined' && bridgeMode) && !/^https?:$/.test(location.protocol)) {
+      toast('Open the board through the TaskPilot bridge or web page to run agents.');
+      return;
+    }
+    fetch('/api/agent-run', { method: 'POST', headers: { 'X-TaskPilot': '1', 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); })
+      .then(function () { toast('Agent runner started.'); setTimeout(refreshAgentStatus, 1200); })
+      .catch(function (e) { toast('Run agent failed: ' + (e && e.message ? e.message : String(e))); });
+  }
   function detectHostOS() {
     var text = '';
     try { text += ' ' + ((navigator.userAgentData && navigator.userAgentData.platform) || ''); } catch (e) { }
@@ -3108,6 +3171,7 @@
   setInterval(renderSchedule, 30000);
   setInterval(refreshTabLock, 4000);
   renderAll();
+  refreshAgentStatus();
 })();
 </script>
 </body>

@@ -159,6 +159,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   $claim = Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerClaim -Context @{ id = $id; agentName = $agentName; model = $model }
   $started = Get-Date
   $stamp = Get-RunnerStamp
+  Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = 'RUNNING'; model = $model; startedAt = (Get-RunnerNowText) })
   $timeoutSec = $TimeoutSeconds
   if ($timeoutSec -le 0) {
     try { $timeoutSec = [int](Get-TaskPilotProp $Agent 'timeoutMinutes' 30) * 60 } catch { $timeoutSec = 1800 }

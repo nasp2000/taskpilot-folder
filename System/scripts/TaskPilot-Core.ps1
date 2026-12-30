@@ -467,6 +467,53 @@ function Invoke-TaskPilotProcess {
   try { $p.Dispose() } catch { }
   return [pscustomobject]@{ ExitCode = $code; StdOut = $outText; StdErr = $errText; TimedOut = $timedOut }
 }
+function Get-TaskPilotPowerShellCommand {
+  $win = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+  if ($win) {
+    try {
+      $cur = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+      if ($cur -and ((Split-Path -Leaf $cur) -ieq 'powershell.exe' -or (Split-Path -Leaf $cur) -ieq 'pwsh.exe')) { return $cur }
+    } catch { }
+    return 'powershell.exe'
+  }
+  try {
+    $cur = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    if ($cur -and (Test-Path -LiteralPath $cur -PathType Leaf)) { return $cur }
+  } catch { }
+  $cand = Join-Path $HOME '.local/share/taskpilot-pwsh/pwsh'
+  if (Test-Path -LiteralPath $cand -PathType Leaf) { return $cand }
+  return 'pwsh'
+}
+function Start-TaskPilotDetached([string]$FilePath, [string[]]$Arguments, [string]$WorkingDirectory) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $FilePath
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
+  $usedArgList = $false
+  try {
+    if ($null -ne $psi.ArgumentList) {
+      foreach ($a in @($Arguments)) { [void]$psi.ArgumentList.Add([string]$a) }
+      $usedArgList = $true
+    }
+  } catch { $usedArgList = $false }
+  if (-not $usedArgList) {
+    $quoted = @()
+    foreach ($a in @($Arguments)) { $quoted += (ConvertTo-TaskPilotArgString ([string]$a)) }
+    $psi.Arguments = ($quoted -join ' ')
+  }
+  [void][System.Diagnostics.Process]::Start($psi)
+}
+function Start-TaskPilotRunnerBackground([string]$RootPath, [string]$TaskId = "") {
+  $runner = Join-Path (Join-Path (Join-Path $RootPath 'System') 'scripts') 'TaskPilot-Runner.ps1'
+  if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'TaskPilot-Runner.ps1 not found' }
+  $ps = Get-TaskPilotPowerShellCommand
+  $argsList = @()
+  if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $argsList += '-ExecutionPolicy'; $argsList += 'Bypass' }
+  $argsList += @('-NoProfile', '-File', $runner, '-Root', $RootPath, '-Once')
+  if ($TaskId) { $argsList += @('-TaskId', $TaskId) }
+  Start-TaskPilotDetached $ps $argsList $RootPath
+}
 function Get-TaskPilotAgentModels([string]$RootPath, [string]$AgentId) {
   $agent = Get-TaskPilotAgent $RootPath $AgentId
   if ($null -eq $agent) { throw ("agent not found: " + $AgentId) }

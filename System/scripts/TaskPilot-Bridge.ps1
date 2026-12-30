@@ -291,6 +291,28 @@ function Handle-Request($Stream, $Req) {
   if ($headers.ContainsKey("x-taskpilot")) { $token = [string]$headers["x-taskpilot"] }
   if ($token -ne "1") { Send-Json $Stream 403 @{ ok = $false; error = "missing X-TaskPilot header" }; return }
 
+  if ($path -eq "/api/agent-status") {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $st = $null
+    $stPath = Join-Path $Root "System/state/runner-state.json"
+    if (Test-Path -LiteralPath $stPath -PathType Leaf) {
+      try { $st = (Read-TaskPilotUtf8 $stPath | ConvertFrom-Json) } catch { $st = $null }
+    }
+    Send-Json $Stream 200 @{ ok = $true; state = $st }
+    return
+  }
+  if ($path -eq "/api/agent-run") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $reqObj = $null
+      if ($body) { try { $reqObj = $body | ConvertFrom-Json } catch { $reqObj = $null } }
+      $tid = ""
+      if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "taskId") { $tid = [string]$reqObj.taskId }
+      Start-TaskPilotRunnerBackground $Root $tid
+      Send-Json $Stream 200 @{ ok = $true; started = $true }
+    } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   $am = [regex]::Match($path, '^/api/agent-models/([A-Za-z0-9_.-]+)$')
   if ($am.Success) {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }

@@ -31,9 +31,11 @@ On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Window
    `Done/<folder>/T<n>.handover.md`, and records `System/logs/runner.log` + `System/state/runner-state.json` (gitignored).
    Missing CLI command or failed/timed-out run leaves the task `BLOCKED` with the log path in `missing`; review tasks
    stop in `REVIEW` and wait for Approve/Reject.
-5. Models: `GET /api/agent-models/<agent>` (bridge or web, header `X-TaskPilot: 1`) or
+5. Models/panel: `GET /api/agent-models/<agent>` (bridge or web, header `X-TaskPilot: 1`) or
    `TaskPilot-Runner.ps1 -ListModels -AgentId opencode` lists models from the agent CLI (`modelsArgs`); the board model
    field offers recommended models first (`recommendedModels` in `agents.json`) and all CLI models as suggestions.
+   When agent selection is enabled the board shows an **Agents** panel: queued/running/review counts, last runner
+   state (`GET /api/agent-status`), **Run agent now** (`POST /api/agent-run` -> background `-Once` pass) and Refresh.
 6. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
    `TASKPILOT_OPENCODE_COMMAND`). The command is executed directly with arguments (no shell), `TASKPILOT_TASK_ID`,
    `TASKPILOT_ROOT`, `TASKPILOT_AGENT` are set; working directory is the TaskPilot root.

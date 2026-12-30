@@ -178,6 +178,28 @@ function Handle-WebRequest($Stream, $Req) {
     Send-WebJson $Stream 200 @{ ok = $true; bridge = "TaskPilot-Web"; network = $true; port = $Port; windows = $onWindows; auth = $true }
     return
   }
+  if ($path -eq "/api/agent-status") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $st = $null
+    $stPath = Join-Path $Root "System/state/runner-state.json"
+    if (Test-Path -LiteralPath $stPath -PathType Leaf) {
+      try { $st = (Read-Utf8 $stPath | ConvertFrom-Json) } catch { $st = $null }
+    }
+    Send-WebJson $Stream 200 @{ ok = $true; state = $st }
+    return
+  }
+  if ($path -eq "/api/agent-run") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $reqObj = $null
+      if ($body) { try { $reqObj = $body | ConvertFrom-Json } catch { $reqObj = $null } }
+      $tid = ""
+      if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "taskId") { $tid = [string]$reqObj.taskId }
+      Start-TaskPilotRunnerBackground $Root $tid
+      Send-WebJson $Stream 200 @{ ok = $true; started = $true }
+    } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   $am = [regex]::Match($path, '^/api/agent-models/([A-Za-z0-9_.-]+)$')
   if ($am.Success) {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
