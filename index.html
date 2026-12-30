@@ -398,7 +398,7 @@
   <section id="list" class="list" aria-live="polite"></section>
 
   <div class="foot">
-    Rules: <code>System/AGENT.md</code>. Works with the page closed. Changes auto-save after you connect the file once with <strong>Save index.html</strong>. Reload to see Copilot updates.
+    Rules: <code>System/AGENT.md</code>. Works with the page closed. <span id="foot-autosave">Changes auto-save after you connect the file once with <strong>Save index.html</strong>.</span> Reload to see Copilot updates.
   </div>
   <div class="foot-credit"><a href="https://github.com/nasp2000/taskpilot-folder" target="_blank" rel="noopener noreferrer">TaskPilot-Folder</a> <span class="foot-since">· since 2026</span></div>
 </main>
@@ -1865,7 +1865,7 @@
         '<li><strong>Request:</strong> click <strong>New request</strong> with a template (you can add images), or drop files/images / <code>request.txt</code> into <code>Work/&lt;folder&gt;/</code>.</li>' +
         '<li><strong>Learn:</strong> Copilot turns <code>Work/&lt;folder&gt;/Example/</code> into <code>System/instructions/</code>.</li>' +
         '<li><strong>Done:</strong> results go to <code>Done/&lt;folder&gt;/</code> with the same subfolders; files tracked in <code>System/state/work-ledger.json</code>.</li>' +
-        '<li><strong>Every task shows here</strong> (yours or drop-in). Click <strong>Save index.html</strong> once to enable auto-save; after that changes save automatically. Reload to see Copilot updates.</li>' +
+        '<li><strong>Every task shows here</strong> (yours or drop-in). Use the TaskPilot launcher/web page for auto-save without prompts; if opened as a local file, click <strong>Save index.html</strong> once to grant write access. Reload to see Copilot updates.</li>' +
       '</ol>' +
     '</div>';
   }
@@ -2992,25 +2992,31 @@
       el.className = 'autosave warn';
       return;
     }
+    var foot = $('#foot-autosave');
     if (bridgeMode) {
       el.textContent = 'auto-save on · ' + (bridgeNetwork ? 'network' : 'local bridge');
       el.className = 'autosave on';
+      if (foot) foot.textContent = 'Auto-save is active through the TaskPilot bridge/web page — no initial Save is needed.';
       return;
     }
     if (!window.showSaveFilePicker) {
       el.textContent = 'auto-save unavailable';
       el.className = 'autosave warn';
+      if (foot) foot.textContent = 'This browser cannot auto-save a local file; open the TaskPilot launcher (bridge) or web page instead.';
       return;
     }
     if (fileHandle && savePermGranted) {
       el.textContent = 'auto-save on';
       el.className = 'autosave on';
+      if (foot) foot.textContent = 'Auto-save is active for this file.';
     } else if (fileHandle) {
       el.textContent = 'click Save to enable auto-save';
       el.className = 'autosave off';
+      if (foot) foot.textContent = 'Click Save index.html once to grant write permission, or open via the TaskPilot launcher/web page to avoid this prompt.';
     } else {
       el.textContent = 'save once to enable auto-save';
       el.className = 'autosave off';
+      if (foot) foot.textContent = 'Opened as a local file: click Save index.html once for write permission, or open via the TaskPilot launcher/web page for auto-save with no prompt.';
     }
   }
   async function restoreFileHandle() {
