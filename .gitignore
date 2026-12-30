@@ -8,12 +8,14 @@ System/logs/archive/
 System/Archive/index-snapshots/
 System/Archive/state-snapshots/
 System/Archive/T[0-9]*.json
+System/Archive/update-backups/
 System/Temp/
 System/state/watch-state.json
 System/state/watch-leader.json
 System/state/teams-notified.json
 System/state/last-*.txt
 System/state/*.lock
+System/state/update-state.json
 
 # Generated per-folder skills/learning state
 System/instructions/*/

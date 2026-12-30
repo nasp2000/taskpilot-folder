@@ -75,6 +75,8 @@ The scheduler installer adds a weekly job automatically (Sunday 04:00 local):
 - Windows: hidden Task Scheduler task `TaskPilot-Tools-Update` (`wscript.exe` + `Run-Hidden.vbs` → `Update-TaskPilotTools.ps1`), status `ToolsUpdateInstalled=true`.
 - Linux/Raspberry Pi: tagged crontab line `# taskpilot:TaskPilot-Tools-Update` (`0 4 * * 0`), removed by `-Remove`.
 
+TaskPilot itself updates from GitHub separately (daily, `TaskPilot-Update` / `# taskpilot:TaskPilot-Update`); see `System/automations/SELF_UPDATE.md`.
+
 Manual run: `System\scripts\Update-TaskPilotTools.ps1` (Windows PowerShell 5.1) or `pwsh -NoProfile -File System/scripts/Update-TaskPilotTools.ps1` (Linux/RPi); add `-DryRun` to preview.
 
 ## Rules

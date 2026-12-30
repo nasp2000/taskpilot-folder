@@ -250,7 +250,7 @@ function Invoke-WatchNow {
 function Select-InstallerLines([string[]]$Lines) {
   $out = @()
   foreach ($ln in $Lines) {
-    if ($ln -match '^(TaskName|EveryMinutes|Installed|Mode|StartupShortcut|StartupShortcutError|StartupArgs|Startup=|StartupError|StartupScript|StartupShortcut=|TaskSchedulerError|TaskNotInstalled|Removed|WouldRemove|WatchInstalled|AwakeInstalled|WatchStartup|AwakeStartup|Windows|Scheduler|CronSchedule|CronInstalled|CronCommand|CronBootCommand|CronError|WebInstalled|WebPort|WebMode|WebDetail|WebError|WebRemoved|WebUnit|WouldInstallWeb|WouldRemoveWeb|Kind|Script|WatchScript|Interval)=') {
+    if ($ln -match '^(TaskName|EveryMinutes|Installed|Mode|StartupShortcut|StartupShortcutError|StartupArgs|Startup=|StartupError|StartupScript|StartupShortcut=|TaskSchedulerError|TaskNotInstalled|Removed|WouldRemove|WatchInstalled|AwakeInstalled|WatchStartup|AwakeStartup|Windows|Scheduler|CronSchedule|CronInstalled|CronCommand|CronBootCommand|CronError|WebInstalled|WebPort|WebMode|WebDetail|WebError|WebRemoved|WebUnit|WouldInstallWeb|WouldRemoveWeb|SelfUpdateInstalled|SelfUpdateError|SelfUpdateRemoved|WouldInstallSelfUpdate|Kind|Script|WatchScript|Interval)=') {
       $out += $ln
     }
   }

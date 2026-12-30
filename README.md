@@ -19,6 +19,7 @@ Drop input files in `Work/<folder>/`, open `index.html` as the task board, and l
 - **Review gate**: optional `requiresReview` per task/template; finished work stops in `REVIEW` until a human clicks **Approve → DONE** or **Reject** in the board.
 - **Automatic handover**: `Done/<folder>/T<n>.handover.md` records request, criteria, outputs, inputs, tool versions and notes.
 - **Board MCP server + CLI**: `System/scripts/TaskPilot-Mcp.ps1` exposes `taskpilot_list/get/add/claim/update/complete/block/approve/reject` over stdio MCP or as a CLI.
+- **Self-update from GitHub**: daily check of `nasp2000/taskpilot-folder` (`Update-TaskPilot.ps1`), preserving tasks/settings, `Work/`, `Done/`, state, installed tools and learned skills; every replaced source file is backed up under `System/Archive/update-backups/`. Manual run or `-DryRun` available; see [`System/automations/SELF_UPDATE.md`](System/automations/SELF_UPDATE.md).
 - **Optional portable tools, installed only on first use**: FreePlots, SolidCraft CLI and Blender are **not bundled**. When a task declares one in `tools`, the helper downloads the official portable build for the current OS/arch into `System/Software/`, verifies SHA-256, writes its manifest and refreshes `System/Software/mcp.json`. A weekly job updates only tools already present locally. If the tool is already installed on the system, nothing is downloaded.
 
 ## Quick start

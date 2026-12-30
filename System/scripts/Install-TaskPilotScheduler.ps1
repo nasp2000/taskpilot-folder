@@ -80,6 +80,7 @@ $awakeScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/Ta
 $runnerVbs = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/Run-Hidden.vbs"))
 $webScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/TaskPilot-Web.ps1"))
 $updateToolsScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/Update-TaskPilotTools.ps1"))
+$updateSelfScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/Update-TaskPilot.ps1"))
 if ([string]::IsNullOrWhiteSpace($TaskName)) {
   if ($Awake) { $TaskName = "TaskPilot-Awake" } else { $TaskName = "TaskPilot-Watch" }
 }
@@ -659,6 +660,118 @@ function Remove-ToolsUpdateSchedule {
   return $true
 }
 
+function Get-NextDaily430([datetime]$Now) {
+  $cand = $Now.Date.AddHours(4).AddMinutes(30)
+  if ($cand -le $Now) { $cand = $cand.AddDays(1) }
+  return $cand
+}
+function Get-SelfUpdateTaskXml {
+  $user = [System.Security.SecurityElement]::Escape((Get-CurrentUser))
+  $desc = "TaskPilot daily self-update from GitHub (preserves tasks/Work/Done and backups replaced files)."
+  $argsText = '//Nologo "' + $runnerVbs + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $updateSelfScript + '" -Root "' + $Root + '"'
+  $argsX = [System.Security.SecurityElement]::Escape($argsText)
+  $sb = (Get-NextDaily430 (Get-Date)).ToString("yyyy-MM-ddTHH:mm:ss")
+  return @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>$desc</Description></RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>$sb</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay>
+        <DaysInterval>1</DaysInterval>
+      </ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>$user</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT30M</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>wscript.exe</Command>
+      <Arguments>$argsX</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"@
+}
+function Test-SelfUpdateInstalled {
+  if ($onWindows) {
+    try { $null = & schtasks.exe /Query /TN "TaskPilot-Update" 2>&1; return ($LASTEXITCODE -eq 0) } catch { return $false }
+  }
+  $lines = @(Get-CrontabLines)
+  if ($null -eq $lines) { return $false }
+  foreach ($l in $lines) { if ($l.Contains('# taskpilot:TaskPilot-Update')) { return $true } }
+  return $false
+}
+function Install-SelfUpdateSchedule {
+  if ($onWindows) {
+    if (-not (Test-Path -LiteralPath $updateSelfScript -PathType Leaf)) { throw "Update-TaskPilot.ps1 missing: $updateSelfScript" }
+    $xml = Get-SelfUpdateTaskXml
+    $tmp = Join-Path $env:TEMP ("taskpilot-self-update-" + [Guid]::NewGuid().ToString("N") + ".xml")
+    [System.IO.File]::WriteAllText($tmp, $xml, [System.Text.Encoding]::Unicode)
+    try {
+      $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+      $out = & schtasks.exe /Create /TN "TaskPilot-Update" /XML $tmp /F 2>&1 | Out-String
+      $code = $LASTEXITCODE
+      $ErrorActionPreference = $oldPref
+      if ($code -ne 0) { throw ("schtasks /Create TaskPilot-Update failed: " + $out.Trim()) }
+      return @{ Ok = $true; Mode = 'TaskScheduler' }
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+  }
+  if ($null -eq (Get-Command crontab -ErrorAction SilentlyContinue)) { return @{ Ok = $false; Error = 'crontab command not found' } }
+  $pwshPath = Get-LinuxPwshPath
+  $existing = @(Get-CrontabLines)
+  if ($null -eq $existing) { $existing = @() }
+  $tag = '# taskpilot:TaskPilot-Update'
+  $kept = @($existing | Where-Object { $_.Trim().Length -gt 0 -and -not $_.Contains($tag) })
+  $cmd = '30 4 * * * ' + (Quote-ShArg $pwshPath) + ' -NoProfile -File ' + (Quote-ShArg $updateSelfScript) + ' -Root ' + (Quote-ShArg $Root) + ' >/dev/null 2>&1 ' + $tag
+  $newLines = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($l in $kept) { [void]$newLines.Add($l) }
+  [void]$newLines.Add($cmd)
+  Set-CrontabLines @($newLines.ToArray())
+  return @{ Ok = $true; Mode = 'Cron'; Command = $cmd }
+}
+function Remove-SelfUpdateSchedule {
+  if ($onWindows) {
+    $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $null = & schtasks.exe /Delete /TN "TaskPilot-Update" /F 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $oldPref
+    return ($code -eq 0)
+  }
+  $lines = @(Get-CrontabLines)
+  if ($null -eq $lines) { return $false }
+  $kept = @($lines | Where-Object { -not $_.Contains('# taskpilot:TaskPilot-Update') })
+  if ($kept.Count -eq $lines.Count) { return $false }
+  Set-CrontabLines $kept
+  return $true
+}
+
 if ($Status) {
   Write-Output ("TaskName=" + $TaskName)
   Write-Output ("Installed=" + $(if (Test-TaskInstalled $TaskName) { "true" } else { "false" }))
@@ -673,6 +786,7 @@ if ($Status) {
   Write-Output ("WebInstalled=" + $(if (Test-WebInstalled) { "true" } else { "false" }))
   Write-Output ("WebPort=" + $WebPort)
   Write-Output ("ToolsUpdateInstalled=" + $(if (Test-ToolsUpdateInstalled) { "true" } else { "false" }))
+  Write-Output ("SelfUpdateInstalled=" + $(if (Test-SelfUpdateInstalled) { "true" } else { "false" }))
   return
 }
 
@@ -707,6 +821,7 @@ if ($Remove) {
           if ($LASTEXITCODE -eq 0) { Write-Output ("RemovedTask=" + $TaskName) } else { Write-Output ("RemoveTaskError=" + $out.Trim()) }
         } catch { Write-Output ("RemoveTaskError=" + $_.Exception.Message) }
         try { if (Remove-ToolsUpdateSchedule) { Write-Output "ToolsUpdateRemoved=true" } } catch { }
+        try { if (Remove-SelfUpdateSchedule) { Write-Output "SelfUpdateRemoved=true" } } catch { }
       }
     } else {
       Write-Output ("TaskNotInstalled=" + $TaskName)
@@ -725,6 +840,7 @@ if ($Remove) {
         Write-Output ("TaskNotInstalled=" + $TaskName)
       }
       try { if (Remove-ToolsUpdateSchedule) { Write-Output "ToolsUpdateRemoved=true" } } catch { }
+      try { if (Remove-SelfUpdateSchedule) { Write-Output "SelfUpdateRemoved=true" } } catch { }
     } catch { Write-Output ("RemoveTaskError=" + $_.Exception.Message) }
   }
   Remove-StartupShortcut $DryRun.IsPresent
@@ -762,7 +878,7 @@ if ($DryRun) {
   if (-not $Awake) { Write-Output ("Interval=PT" + $EveryMinutes + "M") }
   Write-Output ("StartupFallback=" + $startupLnk)
   if ($Web) { Write-Output ("WebPort=" + $WebPort); Write-Output "WouldInstallWeb=true" }
-  if (-not $Awake) { Write-Output "WouldInstallToolsUpdate=true" }
+  if (-not $Awake) { Write-Output "WouldInstallToolsUpdate=true"; Write-Output "WouldInstallSelfUpdate=true" }
   Write-Output "Would register the task below (no changes made):"
   Write-Output $xml
   return
@@ -792,6 +908,10 @@ if (-not $onWindows) {
         $ur = Install-ToolsUpdateSchedule
         if ($ur.Ok) { Write-Output "ToolsUpdateInstalled=true" } else { Write-Output ("ToolsUpdateError=" + $ur.Error); $global:LASTEXITCODE = 1 }
       } catch { Write-Output ("ToolsUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+      try {
+        $sr = Install-SelfUpdateSchedule
+        if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
+      } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
       if ($Web) {
         try {
           $wr = Install-WebBoot
@@ -841,6 +961,10 @@ if ($ok) {
       $ur = Install-ToolsUpdateSchedule
       if ($ur.Ok) { Write-Output "ToolsUpdateInstalled=true" } else { Write-Output ("ToolsUpdateError=" + $ur.Error); $global:LASTEXITCODE = 1 }
     } catch { Write-Output ("ToolsUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+    try {
+      $sr = Install-SelfUpdateSchedule
+      if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
+    } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
   }
   if ($Web -and -not $Awake) {
     try {

@@ -1,5 +1,7 @@
 # System state — Work ledger (JSON)
 
+`update-state.json` (runtime, gitignored) stores the last self-update commit/check/backup (`System/automations/SELF_UPDATE.md`).
+
 `work-ledger.json` is the authoritative tracking of every input file in `Work/` (outside `Example/` and `request.*`). Copilot updates it; the flow supplies the file metadata (`Name`, `Size`, `Modified`) so fingerprints do not depend on the agent guessing file stats. The Excel workbook `System/database/TaskPilot_Database.xlsx` is a view/record of actions only.
 
 ## Schema
