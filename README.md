@@ -1,72 +1,32 @@
 # TaskPilot
 
-A portable, no-admin task folder for **Microsoft 365 Copilot** (or any MCP-capable agent runtime).
+Portable, no-admin task folder for **Microsoft 365 Copilot** (or any MCP-capable agent). Drop inputs in `Work/<folder>/`, use `index.html` as board; automation wakes Copilot / a Flow / an MCP agent and results land in `Done/<folder>/`. Runs from disk, USB, OneDrive/SharePoint sync folder or network share on **Windows** and **Raspberry Pi / Linux**.
 
-Drop input files in `Work/<folder>/`, open `index.html` as the task board, and let deterministic local automation wake Copilot / a Flow / an MCP agent to process them. Finished results land in `Done/<folder>/` with an automatic handover note. Everything lives in one folder that works from a local disk, USB pen, OneDrive/SharePoint sync folder or network share, on **Windows** and **Raspberry Pi / Linux**.
+- Repo: <https://github.com/nasp2000/taskpilot-folder> · Docs: [`System/README.md`](System/README.md), [`System/SETUP.md`](System/SETUP.md), [`System/AGENT.md`](System/AGENT.md)
 
-- Repository: <https://github.com/nasp2000/taskpilot-folder>
-- Documentation: [`System/README.md`](System/README.md), [`System/SETUP.md`](System/SETUP.md), [`System/AGENT.md`](System/AGENT.md)
+## Features
 
-## What it does
-
-- **Task board (`index.html`)**: tasks, priorities, folders, templates, checkpoints, settings and snapshots. Works with the page closed; optional local bridge and network web page.
-- **Folder workflow**: `Work/<folder>/` inputs and examples → `Done/<folder>/` deliverables; `System/state/work-ledger.json` tracks what was processed. Copilot never edits `Work/`.
-- **Local automation (no admin, no server required)**:
-  - Windows: hidden loopback bridge (`TaskPilot.vbs`), Task Scheduler watcher + keep-awake, auto-paste into Microsoft 365 Copilot.
-  - Linux / Raspberry Pi: `pwsh` 7 + tagged per-user cron entries (`TaskPilot.sh`, `Install-TaskPilotScheduler.ps1`).
-  - Optional LAN web page (`http://<host>:8098/`) with **mandatory HTTP Basic authentication** (only the SHA-256 hash is stored).
-- **Deterministic Office/text generation**: `System/scripts/docgen.*` clones and fills `.docx/.pptx/.xlsx/.txt` templates from `Work/.../Example/` and verifies results; optional Office COM rendering on Windows (LibreOffice/poppler on Linux).
-- **Review gate**: optional `requiresReview` per task/template; finished work stops in `REVIEW` until a human clicks **Approve → DONE** or **Reject** in the board.
-- **Automatic handover**: `Done/<folder>/T<n>.handover.md` records request, criteria, outputs, inputs, tool versions and notes.
-- **Board MCP server + CLI**: `System/scripts/TaskPilot-Mcp.ps1` exposes `taskpilot_list/get/add/claim/update/complete/block/approve/reject` over stdio MCP or as a CLI.
-- **Self-update from GitHub**: daily check of `nasp2000/taskpilot-folder` (`Update-TaskPilot.ps1`), preserving tasks/settings, `Work/`, `Done/`, state, installed tools and learned skills; every replaced source file is backed up under `System/Archive/update-backups/`. Manual run or `-DryRun` available; see [`System/automations/SELF_UPDATE.md`](System/automations/SELF_UPDATE.md).
-- **Optional portable tools, installed only on first use**: FreePlots, SolidCraft CLI and Blender are **not bundled**. When a task declares one in `tools`, the helper downloads the official portable build for the current OS/arch into `System/Software/`, verifies SHA-256, writes its manifest and refreshes `System/Software/mcp.json`. A weekly job updates only tools already present locally. If the tool is already installed on the system, nothing is downloaded.
+- **Board `index.html`**: tasks, folders, templates, checkpoints, settings, snapshots; works closed; optional bridge + LAN web page.
+- **Workflow**: `Work/<folder>/` → `Done/<folder>/`; `System/state/work-ledger.json` tracks processed files; Copilot never edits `Work/`; drop-ins after 15-min settle; `Example/` → `System/instructions/<folder>/`.
+- **Automation**: Windows `TaskPilot.vbs` bridge + Task Scheduler watcher/keep-awake/auto-paste; Linux/RPi `pwsh` 7 + cron (`TaskPilot.sh`, `Install-TaskPilotScheduler.ps1`); optional Power Automate; web page `:8098` (mandatory HTTP Basic auth).
+- **Docgen/MCP**: `System/scripts/docgen.*` fills Office/text templates from `Example/` + verifies; `TaskPilot-Mcp.ps1` (`taskpilot_list/get/add/claim/update/complete/block/approve/reject`).
+- **Review/update/tools**: `requiresReview` → `REVIEW` until **Approve → DONE** / **Reject**; `T<n>.handover.md`; daily [`Update-TaskPilot.ps1`](System/automations/SELF_UPDATE.md) (`nasp2000/taskpilot-folder`; backups `System/Archive/update-backups/`; `-DryRun`); optional tools FreePlots/SolidCraft/Blender via `tools` → `System/Software/` (SHA-256 + `mcp.json`).
 
 ## Quick start
 
-1. Copy the whole `TaskPilot-folder` folder to OneDrive/SharePoint, a local folder, a USB drive or a network share.
-2. Open the board:
-   - **Windows**: double-click `System\scripts\TaskPilot.vbs` (hidden bridge + browser), or open `index.html` directly in Edge/Chrome.
-   - **Linux / Raspberry Pi**: `bash System/scripts/TaskPilot.sh` (needs `pwsh` 7), or open `index.html` in a browser.
-3. Click **Save index.html** once and pick the file to enable auto-save.
-4. In **Copilot settings**, choose schedule/automation and click **Save settings** to install the watcher (and optionally the web page, with a required username/password).
-5. Workflow: create a request in the board or drop files/`request.txt` into `Work/<folder>/`; add examples under `Work/<folder>/Example/` to teach the folder. Copilot follows `System/AGENT.md`.
-6. For MCP-capable agents, register the `taskpilot` entry from `System/Software/mcp.json` (generated by the tool helper on first use) or call the CLI directly:
+1. Copy `TaskPilot-folder` to OneDrive/SharePoint, local folder, USB or network share.
+2. Windows: `System\scripts\TaskPilot.vbs` (or `index.html` in Edge/Chrome). Linux/RPi: `bash System/scripts/TaskPilot.sh` (`pwsh` 7) or `index.html`.
+3. **Save index.html** once → **Copilot settings** → **Save settings** (installs watcher; web page needs username/password).
+4. Create board request or drop files/`request.txt` in `Work/<folder>/`; examples in `Work/<folder>/Example/`; Copilot follows `System/AGENT.md`.
+5. MCP agents: register `taskpilot` from `System/Software/mcp.json` or `pwsh -NoProfile -File System/scripts/TaskPilot-Mcp.ps1 -Root . -Command list`.
 
-```bash
-pwsh -NoProfile -File System/scripts/TaskPilot-Mcp.ps1 -Root . -Command list
-```
+## Requirements, layout, security
 
-## Requirements
-
-- **Windows**: Windows PowerShell 5.1 + .NET (built in); Microsoft 365 Copilot open in Edge/Chrome for auto-paste; desktop Office only for COM rendering (optional).
-- **Linux / Raspberry Pi**: PowerShell 7 (`pwsh`); optional LibreOffice/poppler for rendering; cron for scheduling.
-- Only Microsoft 365 Copilot itself needs an account; no admin installs, no cloud database, no mandatory server.
-
-## Repository layout
-
-```
-index.html                 board, settings, embedded task/template JSON
-Work/                      inputs (folder + Example/ starter structure)
-Done/                      deliverables (mirrors Work/)
-System/                    internal docs, rules, scripts, templates, state and optional tools
-  scripts/                 TaskPilot / watcher / bridge / web / MCP / docgen / tools
-  Software/                empty at rest; portable tools installed on first use (gitignored)
-  Archive/ state/ logs/    runtime state, snapshots and logs (runtime files gitignored)
-  AGENT.md README.md ...   rules and documentation
-```
-
-## Security and portability
-
-- The local bridge binds only `127.0.0.1` and requires `X-TaskPilot: 1` for state-changing API calls.
-- The network web server binds `0.0.0.0:8098` only when explicitly configured with a username/password; **all routes require HTTP Basic auth**, and the plaintext password is never stored. Use it only on a trusted LAN (plain HTTP, no TLS).
-- Do not put secrets in tasks, skills, logs or `index.html`; use your OS credential store/environment.
-- Moving or copying the folder is supported; after moving, rerun the tool helper / scheduler installer to refresh absolute paths in `mcp.json`, cron entries, systemd unit or Task Scheduler tasks. See [`System/PORTABILITY.md`](System/PORTABILITY.md).
-
-## Contributing / reporting
-
-This is a personal open-source project; issues and pull requests are welcome once the repository is public. Please do not include company/client data, real credentials or personal paths in issues or fixtures.
+Windows PowerShell 5.1 + .NET; Copilot Edge/Chrome; Office only for COM rendering (optional). Linux/RPi PowerShell 7 (`pwsh`); optional LibreOffice/poppler; cron. Only Microsoft 365 Copilot needs an account; no admin installs, cloud DB or server.
+`index.html` · `Work/` (+ `Example/`) · `Done/` · `System/` (rules, scripts, state, tools).
+- Local bridge binds `127.0.0.1`; state changes need `X-TaskPilot: 1`. Web server binds `0.0.0.0:8098` only with username/password; **all routes require HTTP Basic auth**; plaintext never stored; trusted LAN only (no TLS).
+- No secrets in tasks, skills, logs or `index.html`; use OS credential store/env. After moving/copying rerun tool helper / scheduler installer to refresh paths in `mcp.json`, cron, systemd or Task Scheduler; see [`System/PORTABILITY.md`](System/PORTABILITY.md).
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT — see [`LICENSE`](LICENSE). Issues/PRs welcome once public; no company/client data, credentials or personal paths.
