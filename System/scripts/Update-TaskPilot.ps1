@@ -171,7 +171,7 @@ try {
   if (-not $newMatch.Success) { throw "update index.html has no taskpilot-tasks JSON block" }
   try { $null = ($newMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "update taskpilot-tasks block is not valid JSON" }
   $lg = $newMatch.Groups[1]
-  $mergedHtml = $newHtml.Substring(0, $lg.Index) + "`n" + $localMatch.Groups[1].Value.Trim() + "`n" + $newHtml.Substring($lg.Index + $lg.Length)
+  $mergedHtml = $newHtml.Substring(0, $lg.Index) + $localMatch.Groups[1].Value + $newHtml.Substring($lg.Index + $lg.Length)
   $mergedMatch = Get-BlockMatch $mergedHtml
   if (-not $mergedMatch.Success) { throw "merged index.html lost the taskpilot-tasks block" }
   try { $null = ($mergedMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "merged taskpilot-tasks block is not valid JSON" }
