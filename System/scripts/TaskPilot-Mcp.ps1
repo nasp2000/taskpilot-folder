@@ -400,6 +400,7 @@ function Invoke-TaskPilotMcpServer {
   while ($true) {
     $line = [Console]::In.ReadLine()
     if ($null -eq $line) { break }
+    if ($line.Length -gt 0 -and $line[0] -eq [char]0xFEFF) { $line = $line.Substring(1) }
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $req = $null
     try { $req = $line | ConvertFrom-Json }

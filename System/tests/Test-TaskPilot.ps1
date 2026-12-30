@@ -179,7 +179,11 @@ Test-Run "MCP stdio protocol" {
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"taskpilot_list","arguments":{"filter":"all"}}}',
     '{"jsonrpc":"2.0","id":4,"method":"nope"}'
   )
-  foreach ($l in $lines) { $proc.StandardInput.WriteLine($l) }
+  for ($li = 0; $li -lt $lines.Count; $li++) {
+    $outLine = $lines[$li]
+    if ($li -eq 0) { $outLine = [string][char]0xFEFF + $outLine }
+    $proc.StandardInput.WriteLine($outLine)
+  }
   $proc.StandardInput.Close()
   $outTask = $proc.StandardOutput.ReadToEndAsync()
   if (-not $proc.WaitForExit(15000)) { Stop-TestProcess $proc }
