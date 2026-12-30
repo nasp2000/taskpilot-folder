@@ -1,0 +1,4 @@
+Task: Measurements summary
+Do: Read measurements.csv in this folder and produce a short summary report with count, mean, minimum, maximum and a note on any outliers. Save the report as T<n>_measurements_summary.docx in Done/Excel/ (optionally the computed table as .xlsx).
+Criteria: count/mean/min/max correct with the formula shown in the report; assumptions stated; no invented data; follow System/templates/Technical_Report.docx and System/AGENT.md.
+Notes: This is the pilot drop-in fixture. Treat measurements.csv as input data and this file as the request.

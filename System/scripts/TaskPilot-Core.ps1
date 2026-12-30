@@ -1,0 +1,400 @@
+# TaskPilot-Core.ps1 - shared board, handover and JSON helpers.
+# Dot-sourced by TaskPilot-Mcp.ps1 and TaskPilot-Watch.ps1. PowerShell 5.1+ / 7+.
+$script:TaskPilotStates = @('NEW','STARTED','IN_PROGRESS','BLOCKED','REVIEW','DONE','REOPEN','CANCELLED')
+$script:TaskPilotHandoverMarker = '<!-- taskpilot:handover v1 -->'
+
+function Read-TaskPilotUtf8([string]$Path) {
+  return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+}
+function Write-TaskPilotUtf8([string]$Path, [string]$Text) {
+  $dir = Split-Path -Parent $Path
+  if ($dir -and -not (Test-Path -LiteralPath $dir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
+  [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Get-TaskPilotToday {
+  return (Get-Date).ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+function Get-TaskPilotNowText {
+  return (Get-Date).ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+function Get-TaskPilotProp($Obj, [string]$Name, $Default = $null) {
+  if ($null -eq $Obj) { return $Default }
+  $p = $Obj.PSObject.Properties[$Name]
+  if ($null -eq $p -or $null -eq $p.Value) { return $Default }
+  return $p.Value
+}
+function Set-TaskPilotProp($Obj, [string]$Name, $Value) {
+  if ($null -eq $Obj) { return }
+  if ($Obj.PSObject.Properties.Name -contains $Name) { $Obj.$Name = $Value }
+  else { [void]($Obj | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force) }
+}
+function ConvertTo-TaskPilotBool($Value) {
+  if ($null -eq $Value) { return $false }
+  if ($Value -is [bool]) { return $Value }
+  $s = ([string]$Value).Trim().ToLowerInvariant()
+  return ($s -eq 'true' -or $s -eq '1' -or $s -eq 'yes' -or $s -eq 'on')
+}
+function ConvertTo-TaskPilotTaskMap($Value) {
+  $map = @{}
+  if ($null -eq $Value) { return $map }
+  if ($Value -is [System.Collections.IDictionary]) {
+    foreach ($k in $Value.Keys) { $map[[string]$k] = $Value[$k] }
+    return $map
+  }
+  foreach ($p in $Value.PSObject.Properties) { $map[$p.Name] = $p.Value }
+  return $map
+}
+
+function Get-TaskPilotBlockMatch([string]$Html) {
+  return [regex]::Match($Html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
+}
+function Read-TaskPilotBoard([string]$Root) {
+  $indexPath = Join-Path $Root 'index.html'
+  if (-not (Test-Path -LiteralPath $indexPath -PathType Leaf)) { throw ('index.html not found in ' + $Root) }
+  $html = Read-TaskPilotUtf8 $indexPath
+  $m = Get-TaskPilotBlockMatch $html
+  if (-not $m.Success) { throw ('taskpilot-tasks JSON block not found in ' + $indexPath) }
+  $block = $m.Groups[1].Value
+  $data = $block | ConvertFrom-Json
+  if ($null -eq $data) { throw ('invalid task JSON in ' + $indexPath) }
+  return [pscustomobject]@{ Root = $Root; IndexPath = $indexPath; Html = $html; Match = $m; Block = $block; Data = $data }
+}
+function ConvertTo-TaskPilotBlock($Data) {
+  $json = ConvertTo-Json -InputObject $Data -Depth 40
+  # Keep the JSON safe inside the HTML <script> element.
+  return ($json -replace '<', '\u003c')
+}
+
+function Get-TaskPilotTasks($Data) {
+  $out = New-Object System.Collections.ArrayList
+  if ($null -eq $Data) { return @() }
+  $raw = Get-TaskPilotProp $Data 'tasks' $null
+  if ($null -eq $raw) { return @() }
+  foreach ($t in @($raw)) { if ($null -ne $t) { [void]$out.Add($t) } }
+  return $out.ToArray()
+}
+function Find-TaskPilotTask($Data, [string]$Id) {
+  if ([string]::IsNullOrWhiteSpace($Id)) { return $null }
+  foreach ($t in @(Get-TaskPilotTasks $Data)) {
+    if ([string](Get-TaskPilotProp $t 'id' '') -ieq $Id.Trim()) { return $t }
+  }
+  return $null
+}
+function Get-TaskPilotNextId($Data) {
+  $max = 1
+  $nx = Get-TaskPilotProp $Data 'nextId' 1
+  try { $max = [int]$nx } catch { $max = 1 }
+  if ($max -lt 1) { $max = 1 }
+  foreach ($t in @(Get-TaskPilotTasks $Data)) {
+    $id = [string](Get-TaskPilotProp $t 'id' '')
+    if ($id -match '^T(\d+)$') {
+      $n = [int]$Matches[1] + 1
+      if ($n -gt $max) { $max = $n }
+    }
+  }
+  Set-TaskPilotProp $Data 'nextId' ($max + 1)
+  return ('T' + $max)
+}
+function ConvertTo-TaskPilotCleanFolder([string]$Folder) {
+  if ([string]::IsNullOrWhiteSpace($Folder)) { return '' }
+  $parts = @()
+  foreach ($seg in ($Folder.Trim().Replace('\', '/').Trim('/') -split '/')) {
+    $s = $seg.Trim()
+    if ($s -and $s -ne '.' -and $s -ne '..') { $parts += $s }
+  }
+  return ($parts -join '/')
+}
+
+function Get-TaskPilotTemplateReviewDefault([string]$RootPath, [string]$TemplateId) {
+  if ([string]::IsNullOrWhiteSpace($RootPath) -or [string]::IsNullOrWhiteSpace($TemplateId)) { return $false }
+  $tp = Join-Path (Join-Path $RootPath 'System') 'task_templates.json'
+  if (-not (Test-Path -LiteralPath $tp -PathType Leaf)) { return $false }
+  try {
+    $tpls = Read-TaskPilotUtf8 $tp | ConvertFrom-Json
+    foreach ($t in @($tpls)) {
+      if ($null -ne $t -and [string](Get-TaskPilotProp $t 'id' '') -ieq $TemplateId) {
+        return (ConvertTo-TaskPilotBool (Get-TaskPilotProp $t 'requiresReview' $false))
+      }
+    }
+  } catch { }
+  return $false
+}
+function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
+  $now = Get-TaskPilotNowText
+  $title = [string]$Props['title']
+  if ([string]::IsNullOrWhiteSpace($title)) { throw 'title is required' }
+  $priority = if ($Props.ContainsKey('priority') -and $Props['priority']) { [string]$Props['priority'] } else { 'Normal' }
+  if (@('High','Normal','Low') -notcontains $priority) { throw 'priority must be High, Normal or Low' }
+  $type = if ($Props.ContainsKey('type') -and $Props['type']) { [string]$Props['type'] } else { 'DOC' }
+  if (@('DOC','CODE','MIXED') -notcontains $type) { throw 'type must be DOC, CODE or MIXED' }
+  $template = if ($Props.ContainsKey('template') -and $Props['template']) { [string]$Props['template'] } else { 'blank' }
+  $folder = ConvertTo-TaskPilotCleanFolder ([string]$(if ($Props.ContainsKey('folder')) { $Props['folder'] } else { '' }))
+  $notBefore = if ($Props.ContainsKey('notBefore') -and $Props['notBefore']) { [string]$Props['notBefore'] } else { '' }
+  $requester = if ($Props.ContainsKey('requester') -and $Props['requester']) { [string]$Props['requester'] } else { '' }
+  $tools = if ($Props.ContainsKey('tools') -and $Props['tools']) { [string]$Props['tools'] } else { '' }
+  $request = if ($Props.ContainsKey('request') -and $Props['request']) { [string]$Props['request'] } else { '' }
+  $criteria = if ($Props.ContainsKey('criteria') -and $Props['criteria']) { [string]$Props['criteria'] } else { '' }
+  $notes = if ($Props.ContainsKey('notes') -and $Props['notes']) { [string]$Props['notes'] } else { '' }
+  $review = $false
+  if ($Props.ContainsKey('requiresReview')) { $review = ConvertTo-TaskPilotBool $Props['requiresReview'] }
+  elseif ($RootPath) { $review = Get-TaskPilotTemplateReviewDefault $RootPath $template }
+  $id = Get-TaskPilotNextId $Data
+  $task = [pscustomobject]([ordered]@{
+    id = $id
+    title = $title.Trim()
+    template = $template
+    state = 'NEW'
+    type = $type
+    folder = $folder
+    tools = $tools
+    requester = $requester
+    fields = [pscustomobject]@{}
+    sites = @()
+    notes = $notes
+    images = @()
+    priority = $priority
+    notBefore = $notBefore
+    request = $request
+    criteria = $criteria
+    reopenNote = ''
+    output = ''
+    lastProgress = ''
+    missing = ''
+    checkpoint = ''
+    attempts = 0
+    failures = 0
+    checkpointReady = $false
+    claimedAt = ''
+    retryAfter = ''
+    archivedAt = ''
+    createdAt = $now
+    updatedAt = $now
+    requiresReview = $review
+  })
+  $list = New-Object System.Collections.ArrayList
+  foreach ($t in @(Get-TaskPilotTasks $Data)) { [void]$list.Add($t) }
+  [void]$list.Add($task)
+  Set-TaskPilotProp $Data 'tasks' @($list.ToArray())
+  return $task
+}
+function Get-TaskPilotSummary($Task) {
+  $keys = @('id','title','template','state','type','folder','tools','requester','priority','notBefore','request','criteria','reopenNote','output','lastProgress','missing','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','createdAt','updatedAt','requiresReview')
+  $o = [ordered]@{}
+  foreach ($k in $keys) { $o[$k] = Get-TaskPilotProp $Task $k $null }
+  return $o
+}
+
+function Get-TaskPilotSnapshotRoot([string]$Root) {
+  return (Join-Path (Join-Path (Join-Path $Root 'System') 'Archive') 'index-snapshots')
+}
+function ConvertTo-TaskPilotHandoverText([string]$Text) {
+  if ($null -eq $Text) { return '' }
+  return $Text.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
+}
+function Get-TaskPilotHandoverPath([string]$Root, $Task) {
+  $folder = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $Task 'folder' ''))
+  $id = [string](Get-TaskPilotProp $Task 'id' 'task')
+  $safeId = ($id -replace '[^A-Za-z0-9._-]', '_')
+  if (-not $safeId) { $safeId = 'task' }
+  $dir = Join-Path $Root 'Done'
+  if ($folder) {
+    foreach ($seg in ($folder -split '/')) { $dir = Join-Path $dir $seg }
+  }
+  return (Join-Path $dir ($safeId + '.handover.md'))
+}
+function New-TaskPilotHandoverText([string]$Root, $Task, $Data) {
+  $id = [string](Get-TaskPilotProp $Task 'id' '')
+  $title = [string](Get-TaskPilotProp $Task 'title' '')
+  $state = [string](Get-TaskPilotProp $Task 'state' '')
+  $lines = New-Object System.Collections.ArrayList
+  [void]$lines.Add($script:TaskPilotHandoverMarker)
+  [void]$lines.Add('')
+  [void]$lines.Add('# TaskPilot handover - ' + $id)
+  [void]$lines.Add('')
+  [void]$lines.Add('- Title: ' + (ConvertTo-TaskPilotHandoverText $title))
+  [void]$lines.Add('- State: ' + $state)
+  [void]$lines.Add('- Folder: ' + (ConvertTo-TaskPilotHandoverText ([string](Get-TaskPilotProp $Task 'folder' ''))))
+  [void]$lines.Add('- Template: ' + [string](Get-TaskPilotProp $Task 'template' ''))
+  [void]$lines.Add('- Type: ' + [string](Get-TaskPilotProp $Task 'type' ''))
+  [void]$lines.Add('- Priority: ' + [string](Get-TaskPilotProp $Task 'priority' ''))
+  [void]$lines.Add('- Requested by: ' + (ConvertTo-TaskPilotHandoverText ([string](Get-TaskPilotProp $Task 'requester' ''))))
+  [void]$lines.Add('- Tools: ' + (ConvertTo-TaskPilotHandoverText ([string](Get-TaskPilotProp $Task 'tools' ''))))
+  [void]$lines.Add('- Requires review: ' + $(if (ConvertTo-TaskPilotBool (Get-TaskPilotProp $Task 'requiresReview' $false)) { 'yes' } else { 'no' }))
+  [void]$lines.Add('- Created: ' + [string](Get-TaskPilotProp $Task 'createdAt' ''))
+  [void]$lines.Add('- Updated: ' + [string](Get-TaskPilotProp $Task 'updatedAt' ''))
+  [void]$lines.Add('- Generated: ' + (Get-TaskPilotNowText))
+  [void]$lines.Add('')
+  [void]$lines.Add('## Request')
+  [void]$lines.Add('')
+  $req = [string](Get-TaskPilotProp $Task 'request' '')
+  [void]$lines.Add($(if ($req.Trim()) { ConvertTo-TaskPilotHandoverText $req.Trim() } else { '(none recorded on the board)' }))
+  [void]$lines.Add('')
+  [void]$lines.Add('## Acceptance criteria')
+  [void]$lines.Add('')
+  $crit = [string](Get-TaskPilotProp $Task 'criteria' '')
+  [void]$lines.Add($(if ($crit.Trim()) { ConvertTo-TaskPilotHandoverText $crit.Trim() } else { '(none recorded)' }))
+  [void]$lines.Add('')
+  [void]$lines.Add('## Outputs')
+  [void]$lines.Add('')
+  $out = [string](Get-TaskPilotProp $Task 'output' '')
+  if ($out.Trim()) {
+    foreach ($item in ($out -split ',')) {
+      $v = $item.Trim()
+      if ($v) { [void]$lines.Add('- Done/' + (ConvertTo-TaskPilotHandoverText $v.TrimStart('/'))) }
+    }
+  } else {
+    [void]$lines.Add('- (no output path recorded)')
+  }
+  [void]$lines.Add('')
+  $fields = Get-TaskPilotProp $Task 'fields' $null
+  if ($null -ne $fields) {
+    $fieldLines = New-Object System.Collections.ArrayList
+    foreach ($p in $fields.PSObject.Properties) {
+      if ($null -ne $p.Value -and -not [string]::IsNullOrWhiteSpace([string]$p.Value)) { [void]$fieldLines.Add('- ' + $p.Name + ': ' + (ConvertTo-TaskPilotHandoverText ([string]$p.Value))) }
+    }
+    if ($fieldLines.Count -gt 0) {
+      [void]$lines.Add('## Template fields')
+      [void]$lines.Add('')
+      foreach ($fl in $fieldLines) { [void]$lines.Add($fl) }
+      [void]$lines.Add('')
+    }
+  }
+  # Inputs from the Work ledger, if present.
+  $ledgerPath = Join-Path (Join-Path (Join-Path $Root 'System') 'state') 'work-ledger.json'
+  if (Test-Path -LiteralPath $ledgerPath -PathType Leaf) {
+    try {
+      $ledger = Read-TaskPilotUtf8 $ledgerPath | ConvertFrom-Json
+      $files = Get-TaskPilotProp $ledger 'files' $null
+      $inputLines = New-Object System.Collections.ArrayList
+      if ($null -ne $files) {
+        foreach ($fp in $files.PSObject.Properties) {
+          $entry = $fp.Value
+          if ([string](Get-TaskPilotProp $entry 'task' '') -ieq $id) {
+            $sz = Get-TaskPilotProp $entry 'size' ''
+            $mod = Get-TaskPilotProp $entry 'modified' ''
+            $st = Get-TaskPilotProp $entry 'state' ''
+            $extra = @()
+            if ($st) { $extra += 'state=' + [string]$st }
+            if ($sz) { $extra += 'size=' + [string]$sz }
+            if ($mod) { $extra += 'modified=' + [string]$mod }
+            $suffix = if ($extra.Count -gt 0) { ' (' + ($extra -join ', ') + ')' } else { '' }
+            [void]$inputLines.Add('- ' + (ConvertTo-TaskPilotHandoverText $fp.Name) + $suffix)
+          }
+        }
+      }
+      if ($inputLines.Count -gt 0) {
+        [void]$lines.Add('## Inputs (Work ledger)')
+        [void]$lines.Add('')
+        foreach ($il in $inputLines) { [void]$lines.Add($il) }
+        [void]$lines.Add('')
+      }
+    } catch { }
+  }
+  $toolLines = New-Object System.Collections.ArrayList
+  $softDir = Join-Path (Join-Path $Root 'System') 'Software'
+  if (Test-Path -LiteralPath $softDir -PathType Container) {
+    foreach ($mf in @(Get-ChildItem -LiteralPath $softDir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
+      if ($mf.Name -ieq 'mcp.json') { continue }
+      try {
+        $mj = Read-TaskPilotUtf8 $mf.FullName | ConvertFrom-Json
+        $tn = [string](Get-TaskPilotProp $mj 'tool' '')
+        $tv = [string](Get-TaskPilotProp $mj 'version' '')
+        if ($tn) { [void]$toolLines.Add('- ' + $tn + $(if ($tv) { ' ' + $tv } else { '' })) }
+      } catch { }
+    }
+  }
+  if ($toolLines.Count -gt 0) {
+    [void]$lines.Add('## Installed tools (System/Software manifests)')
+    [void]$lines.Add('')
+    foreach ($tl in $toolLines) { [void]$lines.Add($tl) }
+    [void]$lines.Add('')
+  }
+  [void]$lines.Add('## Progress and notes')
+  [void]$lines.Add('')
+  $progress = [string](Get-TaskPilotProp $Task 'lastProgress' '')
+  $reopen = [string](Get-TaskPilotProp $Task 'reopenNote' '')
+  [void]$lines.Add($(if ($progress.Trim()) { ConvertTo-TaskPilotHandoverText $progress.Trim() } else { '(no progress notes)' }))
+  if ($reopen.Trim()) {
+    [void]$lines.Add('')
+    [void]$lines.Add('Reopen note: ' + (ConvertTo-TaskPilotHandoverText $reopen.Trim()))
+  }
+  [void]$lines.Add('')
+  return ($lines -join "`n")
+}
+function Sync-TaskPilotHandovers {
+  param([string]$Root, $Data = $null, [switch]$DryRun)
+  if ($null -eq $Data) { $Data = (Read-TaskPilotBoard $Root).Data }
+  $changed = New-Object System.Collections.ArrayList
+  foreach ($t in @(Get-TaskPilotTasks $Data)) {
+    $path = Get-TaskPilotHandoverPath $Root $t
+    $exists = Test-Path -LiteralPath $path -PathType Leaf
+    $state = [string](Get-TaskPilotProp $t 'state' '')
+    if ($state -ieq 'DONE') {
+      $text = New-TaskPilotHandoverText $Root $t $Data
+      $old = ''
+      if ($exists) { try { $old = Read-TaskPilotUtf8 $path } catch { $old = '' } }
+      if ($old -ne $text) {
+        if (-not $DryRun) { Write-TaskPilotUtf8 $path $text }
+        [void]$changed.Add($path)
+      }
+    } elseif ($exists) {
+      try {
+        $old = Read-TaskPilotUtf8 $path
+        if ($old.StartsWith($script:TaskPilotHandoverMarker)) {
+          if (-not $DryRun) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+          [void]$changed.Add($path)
+        }
+      } catch { }
+    }
+  }
+  return $changed.ToArray()
+}
+
+function Lock-TaskPilotBoardWrite([int]$TimeoutMs = 30000) {
+  $m = New-Object System.Threading.Mutex($false, 'Local\TaskPilotBoardWrite')
+  $got = $false
+  try { $got = $m.WaitOne($TimeoutMs) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+  if (-not $got) { try { $m.Dispose() } catch { }; throw 'TaskPilot board is busy (timed out waiting for the write lock)' }
+  return $m
+}
+function Unlock-TaskPilotBoardWrite($Mutex) {
+  if ($null -eq $Mutex) { return }
+  try { $Mutex.ReleaseMutex() } catch { }
+  try { $Mutex.Dispose() } catch { }
+}
+function Invoke-TaskPilotBoardTransaction {
+  param([string]$Root, [scriptblock]$Mutator, $Context = $null)
+  $mutex = Lock-TaskPilotBoardWrite
+  try {
+    $tx = Read-TaskPilotBoard $Root
+    $res = & $Mutator $tx.Data $Context
+    Set-TaskPilotProp $tx.Data 'updated' (Get-TaskPilotToday)
+    $newBlock = ConvertTo-TaskPilotBlock $tx.Data
+    $snapRel = ''
+    $changed = $false
+    if ($newBlock -ne $tx.Block) {
+      $snapDir = Get-TaskPilotSnapshotRoot $Root
+      if (-not (Test-Path -LiteralPath $snapDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $snapDir) }
+      $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+      $snapName = 'index-' + $stamp + '.html'
+      $i = 1
+      while (Test-Path -LiteralPath (Join-Path $snapDir $snapName)) {
+        $snapName = 'index-' + $stamp + '-' + $i + '.html'
+        $i++
+      }
+      Write-TaskPilotUtf8 (Join-Path $snapDir $snapName) $tx.Html
+      $snapRel = 'System/Archive/index-snapshots/' + $snapName
+      $g = $tx.Match.Groups[1]
+      $newHtml = $tx.Html.Substring(0, $g.Index) + $newBlock + $tx.Html.Substring($g.Index + $g.Length)
+      $tmpDir = Join-Path (Join-Path $Root 'System') 'Temp'
+      if (-not (Test-Path -LiteralPath $tmpDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $tmpDir) }
+      $tmp = Join-Path $tmpDir ('index-' + [guid]::NewGuid().ToString('N') + '.tmp')
+      Write-TaskPilotUtf8 $tmp $newHtml
+      try { Move-Item -LiteralPath $tmp -Destination $tx.IndexPath -Force } catch { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { }; throw }
+      $changed = $true
+    }
+    return [pscustomobject]@{ Result = $res; Snapshot = $snapRel; Changed = $changed }
+  } finally {
+    Unlock-TaskPilotBoardWrite $mutex
+  }
+}

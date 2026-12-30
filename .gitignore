@@ -1,0 +1,28 @@
+# Installed portable tools (downloaded on first LLM/task use, never committed)
+System/Software/*
+!System/Software/README.md
+
+# Runtime logs and snapshots
+System/logs/*.log
+System/logs/archive/
+System/Archive/index-snapshots/
+System/Archive/state-snapshots/
+System/Archive/T[0-9]*.json
+System/Temp/
+System/state/watch-state.json
+System/state/watch-leader.json
+System/state/teams-notified.json
+System/state/last-*.txt
+System/state/*.lock
+
+# Generated per-folder skills/learning state
+System/instructions/*/
+
+# Local scratch / OS / editor files
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+~$*
+*.tmp
+.env

@@ -1,0 +1,640 @@
+[
+  {
+    "id": "blank",
+    "name": "Blank (custom request)",
+    "type": "DOC",
+    "tools": "",
+    "titleHint": "e.g. Line 3 maintenance report",
+    "fields": [],
+    "sites": [],
+    "instructions": "",
+    "criteria": "",
+    "defaultFolder": ""
+  },
+  {
+    "id": "materials",
+    "name": "Material sourcing",
+    "type": "DOC",
+    "tools": "Web search, Excel",
+    "titleHint": "e.g. Source 316L stainless steel sheet 2 mm",
+    "fields": [
+      {
+        "key": "material",
+        "label": "Material / component",
+        "placeholder": "e.g. 316L stainless steel sheet, 2 mm"
+      },
+      {
+        "key": "specs",
+        "label": "Specifications",
+        "placeholder": "grade, dimensions, tolerances, certifications, target price",
+        "multiline": true
+      },
+      {
+        "key": "quantity",
+        "label": "Quantity / frequency",
+        "placeholder": "e.g. 500 kg/month"
+      },
+      {
+        "key": "constraints",
+        "label": "Constraints",
+        "placeholder": "delivery location, lead time, Incoterms, country/region",
+        "multiline": true
+      }
+    ],
+    "sites": [
+      "Europages: https://www.europages.co.uk/",
+      "Thomasnet: https://www.thomasnet.com/",
+      "DirectIndustry: https://www.directindustry.com/",
+      "Alibaba: https://www.alibaba.com/",
+      "Official manufacturer / distributor sites found for this material"
+    ],
+    "instructions": "Find suppliers or sources for the material described in the fields above. Search the preferred sites listed under 'Search first' first, in the order given, then other reliable directories or manufacturer/distributor sites if needed. For each supplier record: name, country, website, contact, product/spec match, price or quote basis, MOQ, lead time, certifications and any red flags. Compare in a table and recommend the best 2 options with reasons. Mark unverified data as [unverified] and never invent prices. Expected output: Done/<folder>/T<n>_material_sourcing.docx and the comparison table in Done/<folder>/T<n>_material_sourcing.xlsx.",
+    "criteria": "At least 3 suppliers with source links; comparison table with price, MOQ, lead time and certifications; top 2 recommendation with reasons; no invented prices (mark unverified fields [unverified]).",
+    "defaultFolder": "Search"
+  },
+  {
+    "id": "flights",
+    "name": "Flight search",
+    "type": "DOC",
+    "tools": "Web search",
+    "titleHint": "e.g. Flights Lisbon → Munich, 12–15 Jan",
+    "fields": [
+      {
+        "key": "origin",
+        "label": "Origin",
+        "placeholder": "e.g. Lisbon (LIS)"
+      },
+      {
+        "key": "destination",
+        "label": "Destination",
+        "placeholder": "e.g. Munich (MUC)"
+      },
+      {
+        "key": "dates",
+        "label": "Dates",
+        "placeholder": "e.g. 12 Jan 2027 → 15 Jan 2027; ±1 day flexible"
+      },
+      {
+        "key": "passengers",
+        "label": "Passengers",
+        "placeholder": "e.g. 1 adult"
+      },
+      {
+        "key": "preferences",
+        "label": "Preferences",
+        "placeholder": "airline/alliance, max stops, baggage, times of day, budget",
+        "multiline": true
+      }
+    ],
+    "sites": [
+      "Google Flights: https://www.google.com/travel/flights",
+      "Skyscanner: https://www.skyscanner.pt/",
+      "Kayak: https://www.kayak.com/",
+      "Airline website booking page for the chosen airline"
+    ],
+    "instructions": "Find flight options for the trip in the fields above. Search the preferred sites under 'Search first' first, in order, then airline sites if needed. List at least 3 real options with airline, flight numbers, dates/times, duration, stops, fare type, baggage included, price and where it was seen. Recommend the best option for the preferences and a cheaper flexible alternative. State the date/time prices were seen; prices can change. Expected output: Done/<folder>/T<n>_flights.docx with the comparison table and recommendation.",
+    "criteria": "At least 3 real flight options with dates, times, airlines and price sources; baggage and stops stated; recommendation tied to the preferences; prices marked as seen on a date/time.",
+    "defaultFolder": "Travel"
+  },
+  {
+    "id": "patents",
+    "name": "Patent search",
+    "type": "DOC",
+    "tools": "Web search",
+    "titleHint": "e.g. Patent search: IoT vibration sensor housing",
+    "fields": [
+      {
+        "key": "topic",
+        "label": "Topic / invention",
+        "placeholder": "description of the invention or technology",
+        "multiline": true
+      },
+      {
+        "key": "keywords",
+        "label": "Keywords / CPC classes",
+        "placeholder": "e.g. vibration sensor, G01H, H04Q"
+      },
+      {
+        "key": "scope",
+        "label": "Scope",
+        "placeholder": "prior art / freedom to operate / competitor landscape / general"
+      },
+      {
+        "key": "jurisdictions",
+        "label": "Jurisdictions",
+        "placeholder": "e.g. PT, EP, US, WO"
+      },
+      {
+        "key": "period",
+        "label": "Period",
+        "placeholder": "e.g. 2015–2026"
+      }
+    ],
+    "sites": [
+      "Google Patents: https://patents.google.com/",
+      "Espacenet: https://worldwide.espacenet.com/",
+      "WIPO Patentscope: https://patentscope.wipo.int/",
+      "INPI Portugal: https://www.inpi.pt/"
+    ],
+    "instructions": "Search patents/publications for the topic in the fields above. Search the preferred sites under 'Search first' first, in order. List the most relevant results: number, title, applicant/inventor, date, legal status, link, and 1–2 lines on relevance and key claims. Group results into themes, highlight the closest prior art and any freedom-to-operate red flags. Add that this is a technical search, not legal advice. Expected output: Done/<folder>/T<n>_patent_search.docx with a results table and summary (optional .xlsx list).",
+    "criteria": "Relevant patents each with number, title, applicant, date, link and relevance note; themes and closest prior art summarised; legal-advice disclaimer present; sources dated.",
+    "defaultFolder": "Search"
+  },
+  {
+    "id": "standards",
+    "name": "Standards & compliance check",
+    "type": "DOC",
+    "tools": "Web search",
+    "titleHint": "e.g. CE / Machinery Directive check for conveyor",
+    "fields": [
+      {
+        "key": "product",
+        "label": "Product / process / market",
+        "placeholder": "what it is and where it is sold or used",
+        "multiline": true
+      },
+      {
+        "key": "requirement",
+        "label": "Requirement to check",
+        "placeholder": "e.g. CE marking, Machinery Directive, ISO 9001, RoHS/REACH, OSHA"
+      },
+      {
+        "key": "region",
+        "label": "Region",
+        "placeholder": "EU / PT / US / ..."
+      }
+    ],
+    "sites": [
+      "EUR-Lex: https://eur-lex.europa.eu/",
+      "European Commission: https://single-market-economy.ec.europa.eu/",
+      "ISO: https://www.iso.org/",
+      "IPQ Portugal: https://www.ipq.pt/",
+      "Official regulator / notified body sites for the market"
+    ],
+    "instructions": "Identify the standards and regulations that apply to what is described in the fields above. Search the preferred sites under 'Search first' first, in order. Give the current version of each standard/regulation and why it applies; summarise the required documentation and tests; list gaps and questions for a notified body or consultant. Cite official sources. This is not legal advice. Expected output: Done/<folder>/T<n>_compliance_check.docx.",
+    "criteria": "Applicable standards/regulations listed with versions and official sources; required documentation and tests summarised; gaps and open questions listed; not presented as legal advice.",
+    "defaultFolder": "Search"
+  },
+  {
+    "id": "equipment",
+    "name": "Equipment / datasheet comparison",
+    "type": "DOC",
+    "tools": "Web search, Excel",
+    "titleHint": "e.g. Compare 3 industrial label printers",
+    "fields": [
+      {
+        "key": "equipment",
+        "label": "Equipment to compare",
+        "placeholder": "machine/equipment type or specific models"
+      },
+      {
+        "key": "requirements",
+        "label": "Application & requirements",
+        "placeholder": "capacity, throughput, accuracy, interfaces, environment",
+        "multiline": true
+      },
+      {
+        "key": "shortlist",
+        "label": "Shortlist (if known)",
+        "placeholder": "brands or models"
+      },
+      {
+        "key": "constraints",
+        "label": "Constraints",
+        "placeholder": "budget, lead time, service in PT, ...",
+        "multiline": true
+      }
+    ],
+    "sites": [
+      "Manufacturer official datasheets",
+      "DirectIndustry: https://www.directindustry.com/",
+      "Europages: https://www.europages.co.uk/",
+      "Distributors in Portugal / EU and local service partners"
+    ],
+    "instructions": "Compare the equipment described in the fields above. Search the preferred sites under 'Search first' first, in order, then manufacturer datasheets. For each model collect specs, price or price basis, lead time and service coverage with sources; compare against the requirements in a table; recommend the best fit with trade-offs; flag missing data and assumptions. Expected output: Done/<folder>/T<n>_equipment_comparison.docx and Done/<folder>/T<n>_equipment_comparison.xlsx.",
+    "criteria": "At least 2 models compared against each requirement; each spec/price has a source; recommendation with trade-offs; missing data marked.",
+    "defaultFolder": "Search"
+  },
+  {
+    "id": "data-stats",
+    "name": "Data analysis & statistics (FreePlots)",
+    "type": "DOC",
+    "tools": "FreePlots, Excel",
+    "titleHint": "e.g. Process capability analysis of line 2 weight data",
+    "fields": [
+      {
+        "key": "file",
+        "label": "Data file in Work/<folder>/",
+        "placeholder": "e.g. Work/SWs/weights.xlsx"
+      },
+      {
+        "key": "question",
+        "label": "Question to answer",
+        "placeholder": "e.g. capability, control chart, Pareto, regression, hypothesis test, descriptive stats",
+        "multiline": true
+      },
+      {
+        "key": "method",
+        "label": "Analysis method (optional)",
+        "placeholder": "e.g. Cp/Cpk capability analysis, X-bar/R chart"
+      }
+    ],
+    "sites": [
+      "Local files in Work/<folder>/ first: do not upload company data to external sites",
+      "FreePlots assistant guide: System/Software/README.md (--mcp) / Help > Assistant for agents"
+    ],
+    "instructions": "Analyse the data file named in the fields above and answer the question. Use only local files and the declared tools (FreePlots via its MCP installed in System/Software — see System/Software/README.md — and/or Excel) — do not upload company data to external sites. Inspect columns, rows and missing values, run the analysis, and save the working data/chart as Done/<folder>/T<n>_<slug>.xlsx and/or .png and a short report as Done/<folder>/T<n>_<slug>.docx with method, results and limitations (assumptions, sample size, outliers). Expected output: report plus workbook/chart in Done/<folder>/.",
+    "criteria": "Output uses the declared tool; data columns and sample size stated; results include numbers and a chart/table; assumptions, outliers and missing data noted; reproducible steps in the report.",
+    "defaultFolder": "Excel"
+  },
+  {
+    "id": "procedure",
+    "name": "Procedure / maintenance instructions",
+    "type": "DOC",
+    "tools": "Word",
+    "titleHint": "e.g. Preventive maintenance procedure for compressor",
+    "fields": [
+      {
+        "key": "equipment",
+        "label": "Equipment / task",
+        "placeholder": "what the procedure is for"
+      },
+      {
+        "key": "source",
+        "label": "Notes / source material",
+        "placeholder": "file in Work/<folder>/ or paste notes",
+        "multiline": true
+      },
+      {
+        "key": "audience",
+        "label": "Audience",
+        "placeholder": "operators / maintenance technicians"
+      },
+      {
+        "key": "safety",
+        "label": "Safety requirements",
+        "placeholder": "LOTO, PPE, permits"
+      }
+    ],
+    "sites": [
+      "Source files in Work/<folder>/",
+      "System/templates/Procedure.docx",
+      "Manufacturer manual / official safety documents if provided"
+    ],
+    "instructions": "Write a clear step-by-step procedure from the fields and source material above. Use System/templates/Procedure.docx (purpose, scope, tools, safety, steps, final checks, record). Keep one action per step; include safety and verification. List assumptions and anything needing confirmation. Expected output: Done/<folder>/T<n>_<name>_procedure.docx.",
+    "criteria": "Procedure follows the template; every step is an action with no leftover placeholders; safety and final checks included; sources/assumptions listed.",
+    "defaultFolder": ""
+  },
+  {
+    "id": "datasheet-extract",
+    "name": "Datasheet / spec extraction",
+    "type": "DOC",
+    "tools": "Excel, Web search",
+    "defaultFolder": "Search",
+    "titleHint": "e.g. Extract specs from TDK B32xxx datasheet",
+    "fields": [
+      {
+        "key": "part",
+        "label": "Part / series / manufacturer",
+        "placeholder": "e.g. Vishay MKP1848, TDK B32776"
+      },
+      {
+        "key": "file",
+        "label": "Datasheet file(s) in Work/<folder>/",
+        "placeholder": "e.g. B32776_datasheet.pdf"
+      },
+      {
+        "key": "parameters",
+        "label": "Key parameters to extract (optional)",
+        "placeholder": "capacitance, rated voltage, tolerance, ESR/DF, ESL, ripple, temp range, lifetime, dimensions, terminals, certifications",
+        "multiline": true
+      },
+      {
+        "key": "notes",
+        "label": "Notes (optional)",
+        "placeholder": "use case, specific pages, alternatives",
+        "multiline": true
+      }
+    ],
+    "sites": [
+      "Local datasheets in Work/<folder>/ first",
+      "Manufacturer official product pages / datasheets",
+      "Distributor pages (Mouser, DigiKey, Farnell, RS, TME) for extra data"
+    ],
+    "instructions": "Extract the key parameters from the datasheet(s) named in the fields above. Search the preferred sources under 'Search first' first, in order. For each part build one row with: manufacturer, series/part number, dielectric, capacitance, rated voltage, tolerance, ESR/DF, ESL, ripple current, operating temperature range, lifetime/endurance, case size/dimensions, terminals/mounting, RoHS/REACH/AEC-Q200 status if stated, and source page. Quote values exactly with units; never guess missing values: mark [not stated]. Output: Done/<folder>/T<n>_datasheet_extract.xlsx (one row per part) and a short Done/<folder>/T<n>_datasheet_summary.docx with sources and gaps.",
+    "criteria": "Every extracted value has units and a source; missing fields [not stated]; one row per part; source page/version noted; no invented specs."
+  },
+  {
+    "id": "cross-reference",
+    "name": "Component cross-reference",
+    "type": "DOC",
+    "tools": "Web search, Excel",
+    "defaultFolder": "Search",
+    "titleHint": "e.g. Replacement for EPCOS B32xxx 10 µF 900 V",
+    "fields": [
+      {
+        "key": "target",
+        "label": "Target part / current spec",
+        "placeholder": "e.g. EPCOS B32776G8106K, 10 µF 900 V MKP"
+      },
+      {
+        "key": "requirements",
+        "label": "Must-match requirements",
+        "placeholder": "capacitance, voltage, tolerance, ESR/ESL, ripple, size/footprint, terminals, temp range, lifetime, certifications",
+        "multiline": true
+      },
+      {
+        "key": "constraints",
+        "label": "Constraints / preferences",
+        "placeholder": "approved brands, second source, lead time, RoHS/REACH, AEC-Q200, cost target",
+        "multiline": true
+      },
+      {
+        "key": "quantity",
+        "label": "Quantity / application",
+        "placeholder": "e.g. 2000 pcs/yr, DC-link inverter"
+      }
+    ],
+    "sites": [
+      "Local inventory / current datasheets in Work/<folder>/",
+      "Manufacturer datasheets and cross-reference tools",
+      "Distributors: Mouser, DigiKey, Farnell, RS, TME, TTI"
+    ],
+    "instructions": "Find drop-in or approved alternatives for the target part using the fields above. Search the preferred sources under 'Search first' first, in order. Build a comparison table: candidate part, manufacturer, match/mismatch for each requirement (form, fit, function), key electrical differences, package/dimensions, certifications, lifecycle/EOL status, lead time/price basis if seen (mark [unverified]). Recommend the closest equivalent and a second source; list any parameter that needs bench validation. Output: Done/<folder>/T<n>_cross_reference.xlsx and Done/<folder>/T<n>_cross_reference_report.docx.",
+    "criteria": "Each candidate compared against every required parameter; mismatches explicit; sources linked and dated; nearest equivalent + second source recommended; no invented data or EOL claims without source."
+  },
+  {
+    "id": "electrical-test",
+    "name": "Electrical test / QC summary",
+    "type": "DOC",
+    "tools": "Excel, FreePlots",
+    "defaultFolder": "Excel",
+    "titleHint": "e.g. Electrical test summary lot 2026-12-A",
+    "fields": [
+      {
+        "key": "file",
+        "label": "Test data file in Work/<folder>/",
+        "placeholder": "e.g. Work/Excel/test_lot_A.xlsx"
+      },
+      {
+        "key": "limits",
+        "label": "Spec limits by parameter",
+        "placeholder": "e.g. C ±5%, DF ≤0.002, IR ≥ 10 GΩ, DWV 1.5×Ur 60 s, ESR ≤ 25 mΩ",
+        "multiline": true
+      },
+      {
+        "key": "lot",
+        "label": "Lot / batch / shift",
+        "placeholder": "e.g. LOT-2026-12-28-A, line 2"
+      },
+      {
+        "key": "passfail",
+        "label": "Pass/fail rules (optional)",
+        "placeholder": "e.g. any failed parameter = FAIL; retest rules"
+      }
+    ],
+    "sites": [
+      "Local test file in Work/<folder>/ and internal test spec first",
+      "FreePlots (in System/Software, --mcp — see System/Software/README.md) or Excel for calculations — no external upload"
+    ],
+    "instructions": "Analyse the electrical test data named above against the spec limits and pass/fail rules in the fields. Use local files and FreePlots/Excel only; do not upload company data. Compute per-parameter: n, pass/fail counts, yield %, min, max, mean, standard deviation, outliers; flag rows failing any limit; note missing values. Include the formulas used and assumptions. Output: Done/<folder>/T<n>_electrical_test_summary.xlsx (data + summary sheet) and Done/<folder>/T<n>_electrical_test_report.docx.",
+    "criteria": "Pass/fail per row and per parameter matches the stated limits; yield % and stats (n, min, max, mean, sd) shown; formulas and assumptions stated; failing rows listed; no external upload."
+  },
+  {
+    "id": "spc",
+    "name": "Process capability / SPC",
+    "type": "DOC",
+    "tools": "FreePlots, Excel",
+    "defaultFolder": "Excel",
+    "titleHint": "e.g. Cp/Cpk of capacitance line 2, December",
+    "fields": [
+      {
+        "key": "file",
+        "label": "Data file in Work/<folder>/",
+        "placeholder": "e.g. Work/Excel/cap_data.xlsx"
+      },
+      {
+        "key": "parameter",
+        "label": "Parameter to analyse",
+        "placeholder": "e.g. capacitance, tanδ/DF, IR, ESR, dimensions"
+      },
+      {
+        "key": "limits",
+        "label": "Spec limits / target",
+        "placeholder": "e.g. LSL 9.5 µF, USL 10.5 µF, target 10.0 µF",
+        "multiline": true
+      },
+      {
+        "key": "grouping",
+        "label": "Subgroup / sample size / time column",
+        "placeholder": "e.g. 5 pcs per hour, column 'Subgroup'"
+      },
+      {
+        "key": "method",
+        "label": "Chart / method (optional)",
+        "placeholder": "e.g. I-MR, Xbar-R, Cp/Cpk, trend, histogram"
+      }
+    ],
+    "sites": [
+      "Local data file in Work/<folder>/ first",
+      "System/Software (FreePlots; see System/Software/README.md for this OS) / System/Skills/freeplots-mcp.md",
+      "Excel if FreePlots unavailable — no external upload"
+    ],
+    "instructions": "Run the process capability / SPC analysis for the parameter and limits above. Read the data, inspect missing values/outliers, run the requested method (default: I-MR chart + Cp/Cpk when normal; check normality) with FreePlots MCP or Excel. State n, subgrouping, formulas, normality/assumptions and interpretation against the limits. Output: Done/<folder>/T<n>_spc_report.docx + chart/image and Done/<folder>/T<n>_spc_data.xlsx.",
+    "criteria": "Method, n and subgroup size stated; charts and capability indices (Cp/Cpk or equivalent) with formulas; limits applied correctly; assumptions/non-normal handling stated; reproducible steps; report + workbook/chart delivered."
+  },
+  {
+    "id": "failure-analysis",
+    "name": "Failure analysis / 8D",
+    "type": "DOC",
+    "tools": "Word, Excel",
+    "defaultFolder": "Search",
+    "titleHint": "e.g. 8D — open circuit failures lot 2026-11-B",
+    "fields": [
+      {
+        "key": "part",
+        "label": "Part / model / batch-lot",
+        "placeholder": "e.g. MKP X2 0.47 µF 310 V, LOT-2026-11-B"
+      },
+      {
+        "key": "failure",
+        "label": "Failure description / symptoms",
+        "placeholder": "what failed, when, test conditions, rate",
+        "multiline": true
+      },
+      {
+        "key": "quantity",
+        "label": "Quantity affected / sample size",
+        "placeholder": "e.g. 12 of 50,000 pcs; 3 returned"
+      },
+      {
+        "key": "evidence",
+        "label": "Evidence available",
+        "placeholder": "test data, photos, X-ray, cross-section, customer complaint, return note",
+        "multiline": true
+      },
+      {
+        "key": "containment",
+        "label": "Containment status / urgency",
+        "placeholder": "e.g. stock quarantined; customer needs answer by Friday"
+      }
+    ],
+    "sites": [
+      "Local files in Work/<folder>/ (test data, photos, reports) first",
+      "Manufacturer/supplier technical docs or standards if needed",
+      "Internal design/FMEA records if provided"
+    ],
+    "instructions": "Write an 8D-style failure analysis for the failure described above using the evidence provided. Structure: D1 team/roles (placeholders), D2 problem description (what/when/how many/where), D3 containment, D4 root cause analysis (5-why/fishbone from evidence; separate facts from hypotheses, mark [hypothesis]), D5 corrective actions, D6 validation, D7 prevention, D8 closure. List tests needed to confirm root cause; never invent evidence or test results. Output: Done/<folder>/T<n>_failure_analysis_8D.docx (+ optional evidence sheet .xlsx).",
+    "criteria": "8D sections completed; facts separated from hypotheses; no invented root cause/test result; containment and next tests explicit; sources (files/tests) referenced."
+  },
+  {
+    "id": "customer-spec-review",
+    "name": "Customer specification review",
+    "type": "DOC",
+    "tools": "Excel, Word",
+    "defaultFolder": "Search",
+    "titleHint": "e.g. Customer spec review — inverter DC-link project",
+    "fields": [
+      {
+        "key": "customer",
+        "label": "Customer / project",
+        "placeholder": "e.g. Customer X, project Y"
+      },
+      {
+        "key": "spec",
+        "label": "Customer specification file / message",
+        "placeholder": "file in Work/<folder>/ or paste the requirements",
+        "multiline": true
+      },
+      {
+        "key": "product",
+        "label": "Our product / datasheet file or series",
+        "placeholder": "e.g. series MKP-X, Work/Search/our_datasheet.pdf"
+      },
+      {
+        "key": "application",
+        "label": "Application / conditions",
+        "placeholder": "voltage, ripple, temperature, lifetime, environment"
+      }
+    ],
+    "sites": [
+      "Local files in Work/<folder>/ (customer spec + our datasheet) first",
+      "Internal test/qualification documents if provided",
+      "Customer/industry standard only if referenced in the spec"
+    ],
+    "instructions": "Compare the customer specification with our product datasheet/series. Build a requirement matrix: requirement, customer value, our value, status (meets / gap / not stated / needs test), evidence/source. List open questions and required tests or waivers; propose next step. Output: Done/<folder>/T<n>_spec_review.xlsx + Done/<folder>/T<n>_spec_review.docx.",
+    "criteria": "Every customer requirement compared with source reference; gaps/questions explicit; no invented compliance; next steps listed.",
+    "requiresReview": true
+  },
+  {
+    "id": "tech-research",
+    "name": "Capacitor technology / market research",
+    "type": "DOC",
+    "tools": "Web search, Word",
+    "defaultFolder": "Search",
+    "titleHint": "e.g. BOPP vs PEN film for 125 °C capacitors",
+    "fields": [
+      {
+        "key": "topic",
+        "label": "Topic / question",
+        "placeholder": "e.g. BOPP vs PEN film for high-temperature capacitors, self-healing metallization, market trends",
+        "multiline": true
+      },
+      {
+        "key": "scope",
+        "label": "Scope / region / horizon",
+        "placeholder": "e.g. Europe, 2026-2030, film capacitors"
+      },
+      {
+        "key": "use",
+        "label": "Decision this supports",
+        "placeholder": "e.g. new product line, supplier strategy"
+      }
+    ],
+    "sites": [
+      "Manufacturer technology notes and whitepapers (TDK, Vishay, YAGEO/KEMET, Panasonic, Nichicon, Murata, Würth)",
+      "IEC standards (IEC 60384 series) / standards bodies",
+      "IEEE/technical papers and reputable industry publications",
+      "Local files in Work/<folder>/ first"
+    ],
+    "instructions": "Research the topic above using the preferred sources under 'Search first' first, in order. Produce a structured brief: key findings (with source + date), comparison table where relevant, implications for a capacitor manufacturer, risks and open questions. Cite every claim with a URL and access date; mark unverified statements; do not invent market numbers. Output: Done/<folder>/T<n>_tech_research.docx (optional .xlsx comparison).",
+    "criteria": "Each finding cites a source URL and date; no invented figures; implications and open questions listed; clear distinction facts vs opinion."
+  },
+  {
+    "id": "rfq-compare",
+    "name": "RFQ / supplier quote comparison",
+    "type": "DOC",
+    "tools": "Excel, Web search",
+    "defaultFolder": "Search",
+    "titleHint": "e.g. Compare quotes — metallized BOPP film 4.5 µm",
+    "fields": [
+      {
+        "key": "item",
+        "label": "Material / component to buy",
+        "placeholder": "e.g. metallized BOPP film 4.5 µm, 1200 mm width"
+      },
+      {
+        "key": "specs",
+        "label": "Specifications & quantity",
+        "placeholder": "e.g. 3000 kg/month, RoHS/REACH, width tolerance",
+        "multiline": true
+      },
+      {
+        "key": "requirements",
+        "label": "Required docs / certifications",
+        "placeholder": "RoHS/REACH, ISO 9001/14001, IATF 16949, COA, lead time, Incoterms",
+        "multiline": true
+      },
+      {
+        "key": "quotes",
+        "label": "Quotes / files in Work/<folder>/ (optional)",
+        "placeholder": "e.g. quotes.pdf, supplier_a.xlsx"
+      }
+    ],
+    "sites": [
+      "Quotes/attachments in Work/<folder>/ first",
+      "Supplier official pages and previously approved supplier list",
+      "Directories (Europages, DirectIndustry, Thomasnet) only if more suppliers are needed"
+    ],
+    "instructions": "Compare quotes/suppliers for the item above. Build a table: supplier, quote reference/date, currency, unit price, MOQ, lead time, Incoterms, payment terms, required certifications supplied/missing, validity. Normalise totals only from stated data (state assumptions); highlight cheapest compliant option and risks; list missing documents/questions. Never invent prices or certifications. Output: Done/<folder>/T<n>_rfq_compare.xlsx + Done/<folder>/T<n>_rfq_summary.docx.",
+    "criteria": "Each quote with source/date; required docs checked; normalised comparison with assumptions; missing data flagged; recommendation or questions; no invented prices."
+  },
+  {
+    "id": "deck",
+    "name": "Presentation deck from data",
+    "type": "DOC",
+    "tools": "PowerPoint, Excel",
+    "defaultFolder": "PowerPoint",
+    "titleHint": "e.g. Customer technical review — MKP series",
+    "fields": [
+      {
+        "key": "source",
+        "label": "Source files in Work/<folder>/",
+        "placeholder": "e.g. test_summary.xlsx, notes.docx"
+      },
+      {
+        "key": "audience",
+        "label": "Audience / purpose",
+        "placeholder": "e.g. customer technical review, internal weekly quality meeting"
+      },
+      {
+        "key": "outline",
+        "label": "Slides / message to deliver",
+        "placeholder": "key messages, sections, must-have slides",
+        "multiline": true
+      },
+      {
+        "key": "slides",
+        "label": "Slide count (optional)",
+        "placeholder": "e.g. 6–8"
+      }
+    ],
+    "sites": [
+      "Local source files in Work/<folder>/ first",
+      "System/templates/Machine_Deck.pptx",
+      "Previous decks in Done/PowerPoint/ if present"
+    ],
+    "instructions": "Build the presentation for the audience and purpose above using the source files and outline. Use System/templates/Machine_Deck.pptx (or clean corporate style) and keep one idea per slide; include charts/tables from the data with correct numbers and sources; no invented figures. Output: Done/<folder>/T<n>_<slug>.pptx (and optional speaker notes .docx).",
+    "criteria": "Slide count and structure match the outline; figures match source files; sources stated; readable layout; no placeholder text left."
+  }
+]

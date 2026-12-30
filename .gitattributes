@@ -1,0 +1,10 @@
+# Keep binary deliverables/templates untouched
+*.xlsx binary
+*.docx binary
+*.pptx binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary
+*.exe binary

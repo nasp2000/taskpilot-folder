@@ -1,0 +1,265 @@
+# TaskPilot network web server (native PowerShell 5.1 / 7, no dependencies).
+# Serves index.html on 0.0.0.0 (default port 8098) and saves edits back to index.html
+# with snapshots + conflict detection (same contract as the local bridge, no scheduler/run endpoints).
+# Optional HTTP Basic auth: set TASKPILOT_WEB_USER and TASKPILOT_WEB_PASS in the service/process environment.
+param(
+  [string]$Root = "",
+  [int]$Port = 8098,
+  [string]$BindAddress = "0.0.0.0",
+  [string]$WebUser = "",
+  [string]$WebPass = "",
+  [string]$WebPassHash = ""
+)
+$ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($Root)) {
+  $Root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../.."))
+}
+$Root = [System.IO.Path]::GetFullPath($Root)
+$indexPath = Join-Path $Root "index.html"
+$onWindows = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+if ([string]::IsNullOrWhiteSpace($WebUser)) { $WebUser = [string]$env:TASKPILOT_WEB_USER }
+if ([string]::IsNullOrWhiteSpace($WebPass)) { $WebPass = [string]$env:TASKPILOT_WEB_PASS }
+if ([string]::IsNullOrWhiteSpace($WebPassHash)) { $WebPassHash = [string]$env:TASKPILOT_WEB_PASS_HASH }
+if ($WebUser -match '[\r\n"\\]') { [Console]::Error.WriteLine("TaskPilot-Web: user must not contain newlines, quotes or backslashes"); exit 1 }
+if ($WebPass -match '[\r\n]') { [Console]::Error.WriteLine("TaskPilot-Web: password must not contain newlines"); exit 1 }
+function Get-Sha256Hex([string]$Text) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
+    return ([BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant())
+  } finally { $sha.Dispose() }
+}
+if ([string]::IsNullOrWhiteSpace($WebPassHash) -and -not [string]::IsNullOrWhiteSpace($WebPass) -and -not [string]::IsNullOrWhiteSpace($WebUser)) {
+  $WebPassHash = Get-Sha256Hex ($WebUser + ":" + $WebPass)
+}
+if ([string]::IsNullOrWhiteSpace($WebUser) -or [string]::IsNullOrWhiteSpace($WebPassHash)) {
+  [Console]::Error.WriteLine("TaskPilot-Web: authentication is required: set TASKPILOT_WEB_USER and TASKPILOT_WEB_PASS (or -WebUser and -WebPass) before starting the web server.")
+  exit 1
+}
+$expectedHash = $WebPassHash.Trim().ToLowerInvariant()
+if ($expectedHash -notmatch '^[0-9a-f]{64}$') { [Console]::Error.WriteLine("TaskPilot-Web: invalid password hash (expected SHA-256 hex)"); exit 1 }
+
+function Read-Utf8([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return "" }
+  return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+}
+function Write-Utf8NoBom([string]$Path, [string]$Text) {
+  [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Get-TaskBlock([string]$Html) {
+  $m = [regex]::Match($Html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
+  if (-not $m.Success) { return $null }
+  return $m.Groups[1].Value.Trim()
+}
+function Send-WebResponse($Stream, [int]$Status, [string]$ContentType, [byte[]]$BodyBytes, [string]$ExtraHeaders = "") {
+  $reason = "OK"
+  if ($Status -eq 204) { $reason = "No Content" }
+  elseif ($Status -eq 400) { $reason = "Bad Request" }
+  elseif ($Status -eq 401) { $reason = "Unauthorized" }
+  elseif ($Status -eq 403) { $reason = "Forbidden" }
+  elseif ($Status -eq 404) { $reason = "Not Found" }
+  elseif ($Status -eq 405) { $reason = "Method Not Allowed" }
+  elseif ($Status -eq 409) { $reason = "Conflict" }
+  elseif ($Status -eq 413) { $reason = "Payload Too Large" }
+  elseif ($Status -eq 500) { $reason = "Internal Server Error" }
+  elseif ($Status -eq 503) { $reason = "Service Unavailable" }
+  $extraPart = ""
+  if (-not [string]::IsNullOrWhiteSpace($ExtraHeaders)) { $extraPart = $ExtraHeaders.Trim() + "`r`n" }
+  $head = "HTTP/1.1 " + $Status + " " + $reason + "`r`nContent-Type: " + $ContentType +
+    "`r`nContent-Length: " + $BodyBytes.Length + "`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nConnection: close`r`n" +
+    $extraPart + "`r`n"
+  $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
+  $Stream.Write($hb, 0, $hb.Length)
+  if ($BodyBytes.Length -gt 0) { $Stream.Write($BodyBytes, 0, $BodyBytes.Length) }
+  $Stream.Flush()
+}
+function Send-WebJson($Stream, [int]$Status, $Obj, [string]$ExtraHeaders = "") {
+  $json = ($Obj | ConvertTo-Json -Depth 8 -Compress)
+  if ($null -eq $json) { $json = "null" }
+  Send-WebResponse $Stream $Status "application/json; charset=utf-8" ([System.Text.Encoding]::UTF8.GetBytes($json)) $ExtraHeaders
+}
+function Read-WebRequest($Stream) {
+  $ms = New-Object System.IO.MemoryStream
+  $buf = New-Object byte[] 8192
+  $headerEnd = -1
+  while ($headerEnd -lt 0) {
+    $n = $Stream.Read($buf, 0, $buf.Length)
+    if ($n -le 0) { return $null }
+    $ms.Write($buf, 0, $n)
+    $arr = $ms.ToArray()
+    if ($arr.Length -gt 262144) { return @{ Oversize = $true } }
+    for ($i = 0; $i -le $arr.Length - 4; $i++) {
+      if ($arr[$i] -eq 13 -and $arr[$i + 1] -eq 10 -and $arr[$i + 2] -eq 13 -and $arr[$i + 3] -eq 10) { $headerEnd = $i; break }
+    }
+  }
+  $all = $ms.ToArray()
+  $headText = [System.Text.Encoding]::ASCII.GetString($all, 0, $headerEnd)
+  $lines = $headText -split "`r`n"
+  $first = ($lines[0] -split " ")
+  if ($first.Length -lt 2) { return $null }
+  $method = $first[0].ToUpperInvariant()
+  $path = ($first[1] -split '\?')[0]
+  $headers = @{}
+  for ($j = 1; $j -lt $lines.Length; $j++) {
+    $idx = $lines[$j].IndexOf(":")
+    if ($idx -gt 0) {
+      $k = $lines[$j].Substring(0, $idx).Trim().ToLowerInvariant()
+      $headers[$k] = $lines[$j].Substring($idx + 1).Trim()
+    }
+  }
+  $contentLength = 0
+  if ($headers.ContainsKey("content-length")) { [void][int]::TryParse($headers["content-length"], [ref]$contentLength) }
+  if ($contentLength -lt 0) { $contentLength = 0 }
+  if ($contentLength -gt 10485760) { return @{ Oversize = $true } }
+  $bodyStart = $headerEnd + 4
+  $bodyMs = New-Object System.IO.MemoryStream
+  $have = $all.Length - $bodyStart
+  if ($have -gt 0) { $bodyMs.Write($all, $bodyStart, [Math]::Min($have, $contentLength)) }
+  while ($bodyMs.Length -lt $contentLength) {
+    $n = $Stream.Read($buf, 0, $buf.Length)
+    if ($n -le 0) { break }
+    $bodyMs.Write($buf, 0, [Math]::Min($n, $contentLength - [int]$bodyMs.Length))
+  }
+  $bodyText = ""
+  if ($bodyMs.Length -gt 0) { $bodyText = [System.Text.Encoding]::UTF8.GetString($bodyMs.ToArray()) }
+  return @{ Method = $method; Path = $path; Headers = $headers; Body = $bodyText; Oversize = $false }
+}
+
+function Add-WebLog([string]$Line) {
+  try {
+    $logs = Join-Path $Root "System/logs"
+    if (-not (Test-Path -LiteralPath $logs)) { [void](New-Item -ItemType Directory -Force -Path $logs) }
+    Add-Content -LiteralPath (Join-Path $logs "web.log") -Value ("- " + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss") + " | " + $Line) -Encoding UTF8
+  } catch { }
+}
+
+function Test-WebAuth($Req) {
+  if (-not $Req.Headers.ContainsKey("authorization")) { return $false }
+  $a = [string]$Req.Headers["authorization"]
+  if ($a.Length -lt 6 -or $a.Substring(0, 6).ToLowerInvariant() -ne "basic ") { return $false }
+  try { $provided = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($a.Substring(6).Trim())) } catch { return $false }
+  return ((Get-Sha256Hex $provided) -eq $expectedHash)
+}
+
+function Handle-WebRequest($Stream, $Req) {
+  $method = $Req.Method
+  $path = $Req.Path
+  $headers = $Req.Headers
+  if ($Req.Oversize) { Send-WebJson $Stream 413 @{ ok = $false; error = "request too large" }; return }
+  if (-not (Test-WebAuth $Req)) {
+    Send-WebJson $Stream 401 @{ ok = $false; error = "authentication required" } 'WWW-Authenticate: Basic realm="TaskPilot"'
+    return
+  }
+  if ($path -eq "/healthz") {
+    Send-WebJson $Stream 200 @{ ok = $true; service = "TaskPilot-Web"; port = $Port }
+    return
+  }
+  if ($path -eq "/" -or $path -eq "/index.html") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    $html = Read-Utf8 $indexPath
+    $inject = "<script>window.__TASKPILOT_NETWORK__=true;</script>"
+    if ($html -match '(?i)</head>') {
+      $html = [regex]::Replace($html, '</head>', ($inject + '</head>'), 1)
+    } else {
+      $html = $inject + $html
+    }
+    Send-WebResponse $Stream 200 "text/html; charset=utf-8" ([System.Text.Encoding]::UTF8.GetBytes($html))
+    return
+  }
+  if ($path -eq "/favicon.ico") { Send-WebResponse $Stream 204 "image/x-icon" ([byte[]]@()); return }
+  if (-not $path.StartsWith("/api/")) { Send-WebJson $Stream 404 @{ ok = $false; error = "not found" }; return }
+  $token = ""
+  if ($headers.ContainsKey("x-taskpilot")) { $token = [string]$headers["x-taskpilot"] }
+  if ($token -ne "1") { Send-WebJson $Stream 403 @{ ok = $false; error = "missing X-TaskPilot header" }; return }
+
+  if ($path -eq "/api/ping") {
+    Send-WebJson $Stream 200 @{ ok = $true; bridge = "TaskPilot-Web"; network = $true; port = $Port; windows = $onWindows; auth = $true }
+    return
+  }
+  if ($path -eq "/api/block") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    $block = Get-TaskBlock (Read-Utf8 $indexPath)
+    if ($null -eq $block) { Send-WebJson $Stream 500 @{ ok = $false; error = "task JSON block not found" }; return }
+    Send-WebJson $Stream 200 @{ ok = $true; block = $block; network = $true }
+    return
+  }
+  if ($path -eq "/api/save") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $reqObj = $null
+    try { $reqObj = $Req.Body | ConvertFrom-Json } catch { Send-WebJson $Stream 400 @{ ok = $false; error = "invalid JSON body" }; return }
+    $html = ""
+    $base = ""
+    if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "html") { $html = [string]$reqObj.html }
+    if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "base") { $base = [string]$reqObj.base }
+    if ([string]::IsNullOrWhiteSpace($html)) { Send-WebJson $Stream 400 @{ ok = $false; error = "html required" }; return }
+    $newBlock = Get-TaskBlock $html
+    if ($null -eq $newBlock) { Send-WebJson $Stream 400 @{ ok = $false; error = "html has no task JSON block" }; return }
+    try { $null = $newBlock | ConvertFrom-Json } catch { Send-WebJson $Stream 400 @{ ok = $false; error = "task JSON block is not valid JSON" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    $writeLock = New-Object System.Threading.Mutex($false, "Local\TaskPilotBoardWrite")
+    $writeLocked = $false
+    try { $writeLocked = $writeLock.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $writeLocked = $true }
+    if (-not $writeLocked) { try { $writeLock.Dispose() } catch { }; Send-WebJson $Stream 503 @{ ok = $false; error = "board busy, retry" }; return }
+    try {
+      $current = Read-Utf8 $indexPath
+      $currentBlock = Get-TaskBlock $current
+      $updated = $false
+      $snapRel = ""
+      if ($base -and $currentBlock -ne $base) {
+        Send-WebJson $Stream 409 @{ ok = $false; error = "conflict"; block = $currentBlock }
+        return
+      }
+      if ($html -ne $current) {
+        $snapDir = Join-Path $Root "System/Archive/index-snapshots"
+        if (-not (Test-Path -LiteralPath $snapDir)) { [void](New-Item -ItemType Directory -Force -Path $snapDir) }
+        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+        $snapName = "index-" + $stamp + ".html"
+        $n = 2
+        while (Test-Path -LiteralPath (Join-Path $snapDir $snapName)) { $snapName = "index-" + $stamp + "-" + $n + ".html"; $n++ }
+        Write-Utf8NoBom (Join-Path $snapDir $snapName) $current
+        $snapRel = "System/Archive/index-snapshots/" + $snapName
+        $tmp = Join-Path $Root ("System/Temp/index-" + [Guid]::NewGuid().ToString("N") + ".html")
+        $tmpDir = Join-Path $Root "System/Temp"
+        if (-not (Test-Path -LiteralPath $tmpDir)) { [void](New-Item -ItemType Directory -Force -Path $tmpDir) }
+        Write-Utf8NoBom $tmp $html
+        try {
+          Move-Item -LiteralPath $tmp -Destination $indexPath -Force
+        } catch {
+          try { [System.IO.File]::WriteAllText($indexPath, $html, (New-Object System.Text.UTF8Encoding($false))) } finally { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
+        }
+        $updated = $true
+      }
+      Send-WebJson $Stream 200 @{ ok = $true; updated = $updated; block = $newBlock; snapshot = $snapRel; network = $true }
+      return
+    } finally {
+      try { $writeLock.ReleaseMutex() } catch { }
+      try { $writeLock.Dispose() } catch { }
+    }
+  }
+  Send-WebJson $Stream 404 @{ ok = $false; error = "not found" }
+}
+
+$listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Parse($BindAddress), $Port)
+try { $listener.Start() } catch {
+  [Console]::Error.WriteLine("TaskPilot-Web cannot listen on " + $BindAddress + ":" + $Port + " - " + $_.Exception.Message)
+  exit 1
+}
+Add-WebLog ("TaskPilot-Web listening on http://" + $BindAddress + ":" + $Port + "/ (root " + $Root + ", Basic auth on)")
+Write-Output ("TaskPilot-Web listening on http://" + $BindAddress + ":" + $Port + "/")
+while ($true) {
+  $client = $null
+  try {
+    $client = $listener.AcceptTcpClient()
+    $client.ReceiveTimeout = 15000
+    $client.SendTimeout = 15000
+    $stream = $client.GetStream()
+    $req = Read-WebRequest $stream
+    if ($null -ne $req) { Handle-WebRequest $stream $req }
+  } catch {
+    Add-WebLog ("request error: " + $_.Exception.Message)
+  } finally {
+    if ($null -ne $client) { try { $client.Close() } catch { } }
+  }
+}

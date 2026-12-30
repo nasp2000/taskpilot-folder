@@ -1,0 +1,7 @@
+Machine,Department,Status,Serial
+Press 1,Production,Working,PR-001
+Press 2,Production,Under maintenance,PR-002
+Forklift A,Warehouse,Working,FL-010
+Compressor,Maintenance,Retired,CM-004
+Mixer 3,Production,Working,MX-021
+Panel saw,Maintenance,Under maintenance,PS-007
