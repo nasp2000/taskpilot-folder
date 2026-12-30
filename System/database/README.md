@@ -1,6 +1,6 @@
 # Database — views of what Copilot does
 
-`TaskPilot_Database.xlsx` = append-only **records/views**; not source of truth for Work state (`System/state/work-ledger.json`) or tasks (`index.html`). Text log `System/logs/execution.md`; snapshots `System/Archive/T<n>.json`. Tables (Power Automate *Add a row into a table*):
+`TaskPilot_Database.xlsx` = append-only **records/views**; not source of truth for Work state (`System/state/work-ledger.json`) or tasks (`System/index.html`). Text log `System/logs/execution.md`; snapshots `System/Archive/T<n>.json`. Tables (Power Automate *Add a row into a table*):
 
 **`Runs` (`tblRuns`)** — one row per action: `Timestamp` (`YYYY-MM-DD HH:MM` local); `Task` (`T<n>` or folder); `Action` (`Started`, `Progress`, `Done`, `Blocked`, `Reopened`, `Cancelled`, `Archived`, `Instructions`, `Skill`, `Audit`, `Note`); `State After` (`NEW`, `STARTED`, `IN_PROGRESS`, `BLOCKED`, `DONE`, `REOPEN`, `CANCELLED`); `Summary` (1–2 factual lines/checkpoint); `Files` (`Done/` rel., `;`-separated); `Tools` (`Excel, FreePlots`, comma-separated); `Template` (`materials`, `patents`, `data-stats`, `blank`, …); `Folder` (rel. Work/Done, e.g. `SWs/Reports`); `Requester` (name/email); `Agent` (`TaskPilot` or name).
 

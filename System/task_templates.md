@@ -1,6 +1,6 @@
 # Task templates (reference)
 
-`System/task_templates.json` is the **single source**; `System/scripts/sync_templates.ps1` embeds it into `index.html` (`taskpilot-templates`). Edit JSON, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\sync_templates.ps1`. New request prefills fields, preferred sites, default folder, type, tools. Blank fields become `[Field label]` → Copilot asks (`BLOCKED`, exact `missing`). Copilot searches **Search first** in order; records date/time for prices/web facts. All type `DOC`.
+`System/task_templates.json` is the **single source**; `System/scripts/sync_templates.ps1` embeds it into `System/index.html` (`taskpilot-templates`). Edit JSON, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\sync_templates.ps1`. New request prefills fields, preferred sites, default folder, type, tools. Blank fields become `[Field label]` → Copilot asks (`BLOCKED`, exact `missing`). Copilot searches **Search first** in order; records date/time for prices/web facts. All type `DOC`.
 
 | Id | Name | Tools | Folder | Outputs (`Done/<folder>/`) & criteria |
 |---|---|---|---|---|

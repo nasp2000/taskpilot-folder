@@ -4,12 +4,12 @@
 
 .DESCRIPTION
   Deterministic housekeeping run by the Windows watcher when the weekly maintenance audit is due,
-  or manually. It never deletes user files and never edits index.html/tasks/Work/Done.
+  or manually. It never deletes user files and never edits System/index.html/tasks/Work/Done.
     - Rotates System/logs/execution.md (> 256 KB) to System/logs/archive/execution-YYYY-MM.md and starts a new log.
     - Rotates System/logs/watch.log (> 1 MB) to System/logs/archive/watch-YYYY-MM.log.
     - Keeps the newest 40 files in System/Archive/index-snapshots and newest 60 in System/Archive/state-snapshots;
       older ones are moved into YYYY-MM subfolders (not deleted).
-    - Validates the JSON state files (read-only) and reports sizes of logs, System, System/Software, System/Archive, System/Temp, DB and index.html.
+    - Validates the JSON state files (read-only) and reports sizes of logs, System, System/Software, System/Archive, System/Temp, DB and System/index.html.
     - Appends a one-line summary to System/logs/watch.log.
 
 .PARAMETER Root
@@ -132,15 +132,15 @@ Check-Json (Join-Path $Root "System/state/maintenance-state.json") "maintenance-
 Check-Json (Join-Path $Root "System/state/watch-state.json") "watch-state.json"
 Check-Json (Join-Path $Root "System/task_templates.json") "task_templates.json"
 
-$indexPath = Join-Path $Root "index.html"
+$indexPath = Join-Path $Root "System/index.html"
 $indexSize = 0
 if (Test-Path -LiteralPath $indexPath) {
   $indexSize = (Get-Item -LiteralPath $indexPath).Length
   try {
     $html = [System.IO.File]::ReadAllText($indexPath, [System.Text.Encoding]::UTF8)
     $m = [regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
-    if ($m.Success) { [void]($m.Groups[1].Value | ConvertFrom-Json) } else { [void]$invalid.Add("index.html task JSON block missing") }
-  } catch { [void]$invalid.Add("index.html task JSON invalid") }
+    if ($m.Success) { [void]($m.Groups[1].Value | ConvertFrom-Json) } else { [void]$invalid.Add("System/index.html task JSON block missing") }
+  } catch { [void]$invalid.Add("System/index.html task JSON invalid") }
 }
 $dbPath = Join-Path $Root "System/database/TaskPilot_Database.xlsx"
 $dbSize = 0; if (Test-Path -LiteralPath $dbPath) { $dbSize = (Get-Item -LiteralPath $dbPath).Length }
@@ -156,7 +156,7 @@ $archiveSize = Dir-Size (Join-Path $Root "System/Archive")
 
 $warn = New-Object System.Collections.ArrayList
 if ($invalid.Count -gt 0) { foreach ($x in $invalid) { [void]$warn.Add($x) } }
-if ($indexSize -gt 2097152) { [void]$warn.Add("index.html over 2 MB - click Archive completed / clean tasks or remove old task images") }
+if ($indexSize -gt 2097152) { [void]$warn.Add("System/index.html over 2 MB - click Archive completed / clean tasks or remove old task images") }
 if ($dbSize -gt 5242880) { [void]$warn.Add("TaskPilot_Database.xlsx over 5 MB - propose archive/cleanup to owner") }
 if ($tempSize -gt 52428800) { [void]$warn.Add("System/Temp over 50 MB - check checkpoints, clean unused scratch") }
 if ($logsSize -gt 5242880) { [void]$warn.Add("System/logs over 5 MB - review archives/retention") }

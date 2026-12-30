@@ -1,10 +1,10 @@
 # Clean copy for another user / OneDrive
 
-Each copy is **independent**: one owner, OneDrive, Copilot, own `index.html`, `Work/`, `Done/`, `System/Archive/`, `System/Skills/`, ledger, database, settings. Others submit via **Teams** (`System/automations/TEAMS.md`) unless given a copy. Start from a **clean master** — never a working copy with tasks, outputs, personal data, logs or credentials.
+Each copy is **independent**: one owner, OneDrive, Copilot, own `System/index.html`, `Work/`, `Done/`, `System/Archive/`, `System/Skills/`, ledger, database, settings. Others submit via **Teams** (`System/automations/TEAMS.md`) unless given a copy. Start from a **clean master** — never a working copy with tasks, outputs, personal data, logs or credentials.
 
 ## Clean master checklist
 
-- [ ] `index.html`: `tasks: []`, `nextId: 1`, default `settings` (schedule, everyMinutes 30, parallelism 1, staleMinutes 60, notifyTeams true, maintenance default), templates block (`System/scripts/sync_templates.ps1` applied).
+- [ ] `System/index.html`: `tasks: []`, `nextId: 1`, default `settings` (schedule, everyMinutes 30, parallelism 1, staleMinutes 60, notifyTeams true, maintenance default), templates block (`System/scripts/sync_templates.ps1` applied).
 - [ ] `Work/`: only starter example folders (`Excel`, `Search`, each with `Example/`); no live files, `request.txt`, company examples. Users add their own `Work/<folder>/` folders later.
 - [ ] `Done/` empty folders; `System/Temp/` empty.
 - [ ] `System/Archive/`: no `T*.json`, `index-snapshots/*.html`, `state-snapshots/*.json`; keep README.
@@ -20,7 +20,7 @@ Manual reset enough; scripting: `-DryRun`, never live copy without backup.
 
 ## New owner setup
 
-1. Copy master to their OneDrive; verify `index.html` opens/saves.
+1. Copy master to their OneDrive; verify `System/index.html` opens/saves.
 2. Windows watcher: Startup shortcut to `System\scripts\TaskPilot-Watch.cmd` (no admin); `TaskPilot-Watch.ps1 -Once -DryRun`; root resolves from script location (spaces/accents).
 3. Teams intake: own Power Automate flow(s) under **their** connection to **their** OneDrive/Team (`TEAMS.md`); never reuse another's Flow URL (`TASKPILOT_FLOW_URL` per-user secret).
 4. Run `System/PILOT.md`; tick `System/setup-status.md`. Configure own schedule, `everyMinutes` (default 30), parallel (keep 1 for pilot), maintenance, notifyTeams.

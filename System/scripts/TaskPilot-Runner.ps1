@@ -13,6 +13,7 @@ param(
   [string]$AgentId = "",
   [switch]$DryRun,
   [switch]$ListModels,
+  [switch]$ListSessions,
   [int]$TimeoutSeconds = 0
 )
 $ErrorActionPreference = "Stop"
@@ -23,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = [System.IO.Path]::GetFullPath($Root)
 }
 . (Join-Path $PSScriptRoot "TaskPilot-Core.ps1")
-if (-not (Test-Path -LiteralPath (Join-Path $Root "index.html") -PathType Leaf)) { throw ("index.html not found in TaskPilot root: " + $Root) }
+if (-not (Test-Path -LiteralPath (Join-Path $Root "System/index.html") -PathType Leaf)) { throw ("System/index.html not found in TaskPilot root: " + $Root) }
 
 function Get-RunnerNowText { return (Get-Date).ToString("yyyy-MM-dd HH:mm", $Inv) }
 function Get-RunnerStamp { return (Get-Date).ToString("yyyyMMdd-HHmmss", $Inv) }
@@ -113,7 +114,7 @@ function Get-RunnerPrompt($Task, $Agent) {
   $lines = @()
   $lines += "You are executing TaskPilot task $id in folder $Root with agent $([string](Get-TaskPilotProp $Agent 'name' $id))."
   $lines += "Read System/AGENT.md and follow its work/security rules, EXCEPT:"
-  $lines += "- Do NOT edit index.html, System/state/, System/logs/, System/Archive/ or System/database/; the TaskPilot runner updates the board."
+  $lines += "- Do NOT edit System/index.html, System/state/, System/logs/, System/Archive/ or System/database/; the TaskPilot runner updates the board."
   $lines += "- Do NOT edit Work/. Put final deliverables under Done/$folder/ (or Done/ when folder is empty), skipping Example/ and request.*."
   $lines += "- Complete the task in this run and keep the folder structure clean."
   $lines += ""
@@ -285,6 +286,17 @@ function Invoke-RunnerTask($Task, $Agent) {
   return $success
 }
 
+if ($ListSessions) {
+  try {
+    $aid = if ($AgentId) { $AgentId } else { 'opencode' }
+    $ss = Get-TaskPilotAgentSessions $Root $aid
+    Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; agent = $ss.Agent; executable = $ss.Executable; sessions = @($ss.Sessions) }) -Depth 8)
+    exit 0
+  } catch {
+    [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: " + $_.Exception.Message)
+    exit 1
+  }
+}
 if ($ListModels) {
   try {
     $aid = if ($AgentId) { $AgentId } else { 'opencode' }

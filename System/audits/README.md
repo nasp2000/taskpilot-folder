@@ -1,6 +1,6 @@
 # Weekly maintenance audits
 
-Per `settings.maintenance: {enabled, days, time}` (`index.html` → **Copilot settings → Weekly maintenance audit**), write `System/audits/audit-YYYY-Www.md` (ISO week e.g. `audit-2026-W53.md`; include date/time).
+Per `settings.maintenance: {enabled, days, time}` (`System/index.html` → **Copilot settings → Weekly maintenance audit**), write `System/audits/audit-YYYY-Www.md` (ISO week e.g. `audit-2026-W53.md`; include date/time).
 
 ## Trigger
 - `enabled`; local time ≥ `time`; schedule open; weekday in `days` with `lastAuditDate` != today, or catch-up (`lastAuditDate` >7 days) next open scan after `time`.
@@ -8,7 +8,7 @@ Per `settings.maintenance: {enabled, days, time}` (`index.html` → **Copilot se
 - Success updates `System/state/maintenance-state.json`: `{ "lastAuditDate": "YYYY-MM-DD", "lastAuditWeek": "YYYY-Www", "updated": "YYYY-MM-DD HH:MM" }`.
 
 ## Audit checks
-1. Tasks: DONE/BLOCKED/CANCELLED/REOPEN in `index.html`, unanswered blocks, failures/retries/stale claims/stuck IN_PROGRESS, reopened, runs/task, checkpoints.
+1. Tasks: DONE/BLOCKED/CANCELLED/REOPEN in `System/index.html`, unanswered blocks, failures/retries/stale claims/stuck IN_PROGRESS, reopened, runs/task, checkpoints.
 2. Ledger: missing `Done/` outputs, unchanged reprocessed, `Done/` not in ledger, long-pending Work, metadata mismatch (`System/state/work-ledger.json`).
 3. Examples/instructions: `Example/` missing/stale `System/instructions/<folder>/instructions.md`; missing examples; edits.
 4. Templates/sites: questions/failed searches, missing `defaultFolder`, access, defaults.
@@ -50,11 +50,11 @@ Thresholds (`System/scripts/Maintain-TaskPilot.ps1 -DryRun` / Windows watcher):
 | `System/logs/watch.log` | > 1 MB | `System/logs/archive/watch-YYYY-MM.log` |
 | `System/Archive/index-snapshots/` | > 40 files | oldest → `.../YYYY-MM/` (keep 40) |
 | `System/Archive/state-snapshots/` | > 60 files | oldest → `.../YYYY-MM/` |
-| `index.html` | > 2 MB | propose Archive completed/clean or remove old images (owner) |
+| `System/index.html` | > 2 MB | propose Archive completed/clean or remove old images (owner) |
 | `System/database/TaskPilot_Database.xlsx` | > 5 MB | propose archive/cleanup (owner) |
 | `System/` w/o `System/Software/` | > 25 MB | report big files + retention (owner) |
 | `System/Software/` | info | optional user tools only (`FreePlots.exe`); automation/gen need none (Windows+Office) |
 | `System/logs/` total | > 5 MB | review archives; retention proposal |
 | `System/Temp/` | > 50 MB | list big/old; no open checkpoint refs |
 
-Report **Size & organisation**: sizes of `index.html`, database, `System/logs`, `System/`, `System/Archive/`, `System/Temp/`; moved items; stray `System/` files (`.tmp`, `.bak`, duplicates); proposals. May rotate logs/move snapshots/update Skills; never delete user data or change rules/settings without approval.
+Report **Size & organisation**: sizes of `System/index.html`, database, `System/logs`, `System/`, `System/Archive/`, `System/Temp/`; moved items; stray `System/` files (`.tmp`, `.bak`, duplicates); proposals. May rotate logs/move snapshots/update Skills; never delete user data or change rules/settings without approval.

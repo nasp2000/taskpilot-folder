@@ -4,14 +4,14 @@ Prove the loop on one small board task and one drop-in before widening. **Parall
 
 ## Preconditions
 
-- Company OneDrive/SharePoint synced to Windows PC (or open in tenant); Copilot **write** actions for `Done/`, `System/Archive/`, `System/state/`, `System/database/TaskPilot_Database.xlsx`, `System/logs/execution.md`, `System/instructions/`, `System/Skills/`, `index.html`.
-- Detector ready: Flow B (`POWER_AUTOMATE.md`) **or** `System/scripts/TaskPilot-Watch.ps1` (`WINDOWS_WATCHER.md`; `-Once -DryRun` first); close any `index.html` tab.
+- Company OneDrive/SharePoint synced to Windows PC (or open in tenant); Copilot **write** actions for `Done/`, `System/Archive/`, `System/state/`, `System/database/TaskPilot_Database.xlsx`, `System/logs/execution.md`, `System/instructions/`, `System/Skills/`, `System/index.html`.
+- Detector ready: Flow B (`POWER_AUTOMATE.md`) **or** `System/scripts/TaskPilot-Watch.ps1` (`WINDOWS_WATCHER.md`; `-Once -DryRun` first); close any `System/index.html` tab.
 
 ## Test 1 — board task (T1)
 
 1. Copy `System/pilot/board/machines.csv` → `Work/Excel/machines.csv`.
 2. **New request**: `Blank (custom request)`; Folder `Excel`; Type `DOC`; Priority `Normal`; Tools `Word, Excel`; Title `Pilot T1 — machines summary`; Request `Using Work/Excel/machines.csv, create a one-page summary report at Done/Excel/T1_machines_summary.docx using System/templates/Technical_Report.docx: total machines, counts by Department/Status, list Under maintenance/Retired; note assumptions. Follow System/AGENT.md.`; Criteria `File exists; counts match CSV (6 machines); no invented data; right folder.`
-3. Save task, **Save index.html**, close tab; trigger scan/watcher or **Copy prompt** (`System/prompt_start.md`; schedule open).
+3. Save task, **Save System/index.html**, close tab; trigger scan/watcher or **Copy prompt** (`System/prompt_start.md`; schedule open).
 4. Expect: file exists/opens; T1 `DONE`, `output`, checkpoint empty, `attempts >= 1`; `System/Archive/T1.json` (`archivedAt`); `index-snapshots/`; DB `Runs`+`Deliverables`; `execution.md`; `Work/Excel/machines.csv` unchanged; tick `setup-status.md`.
 
 ## Test 2 — drop-in (T2)
@@ -39,5 +39,5 @@ Prove the loop on one small board task and one drop-in before widening. **Parall
 
 ## Test 5 — validation / stop
 
-`index.html` JSON parses; templates/settings unchanged; `Done/` mirrors `Work/`; `Example/`/`request.*` never copied; each example folder has current `instructions.md` + `learning.json`; skills independent. Tick `setup-status.md` with date/evidence.
+`System/index.html` JSON parses; templates/settings unchanged; `Done/` mirrors `Work/`; `Example/`/`request.*` never copied; each example folder has current `instructions.md` + `learning.json`; skills independent. Tick `setup-status.md` with date/evidence.
 If Test 1/2 fails on writes, fix action/connector (or Flow writes for agent). Do not enable `parallelism: 2`, Teams multi-user, Microsoft Lists or FreePlots MCP until Tests 1–3 pass. Record failures in `System/setup-status.md` with error/workaround.

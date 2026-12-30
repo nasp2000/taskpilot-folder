@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  TaskPilot local bridge: serves index.html on http://127.0.0.1:<port>/ and applies the
+  TaskPilot local bridge: serves System/index.html on http://127.0.0.1:<port>/ and applies the
   automation (Task Scheduler watcher + keep-awake) from the page. No admin rights, loopback only.
 
 .DESCRIPTION
@@ -8,13 +8,13 @@
   Plain System.Net.Sockets.TcpListener on 127.0.0.1 (no HTTP.sys URL ACL / admin needed).
 
   Routes (all /api requests except /api/ping must send header X-TaskPilot: 1):
-    GET  /                  index.html (always read fresh from disk)
+    GET  /                  System/index.html (always read fresh from disk)
     GET  /api/ping          bridge identity
     GET  /api/block         raw JSON of the taskpilot-tasks block (conflict detection)
     GET  /api/status        Task Scheduler / Startup status + last watch-state.json summary
     POST /api/run           run TaskPilot-Watch.ps1 -Once -RunNow now (manual Run now button;
                             bypasses closed schedule, 15-min settle wait and cooldown) -> output + watchState
-    POST /api/save          {html, base} -> snapshot to System/Archive/index-snapshots/, write index.html
+    POST /api/save          {html, base} -> snapshot to System/Archive/index-snapshots/, write System/index.html
                             (409 conflict when disk block differs from base)
     POST /api/schedule      {everyMinutes, scheduler, keepAwake} -> Install-TaskPilotScheduler.ps1
 
@@ -55,7 +55,7 @@ if ([string]::IsNullOrWhiteSpace($Root)) {
 }
 $Root = (Resolve-Path -LiteralPath $Root).Path
 $Inv = [System.Globalization.CultureInfo]::InvariantCulture
-$indexPath = Join-Path $Root "index.html"
+$indexPath = Join-Path $Root "System/index.html"
 $installerPath = Join-Path $PSScriptRoot "Install-TaskPilotScheduler.ps1"
 $onWindows = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
 $baseUrl = "http://127.0.0.1:" + $Port + "/"
@@ -273,7 +273,7 @@ function Handle-Request($Stream, $Req) {
 
   if ($path -eq "/" -or $path -eq "/index.html") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
-    if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     Send-Response $Stream 200 "text/html; charset=utf-8" ([System.IO.File]::ReadAllBytes($indexPath))
     return
   }
@@ -313,6 +313,30 @@ function Handle-Request($Stream, $Req) {
     } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/update/status") {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    Send-Json $Stream 200 @{ ok = $true; state = (Get-TaskPilotUpdateState $Root) }
+    return
+  }
+  if ($path -eq "/api/update") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $dry = $false
+    try { if ($body) { $obj = $body | ConvertFrom-Json; if ($null -ne $obj -and $obj.PSObject.Properties.Name -contains "dryRun") { $dry = [bool]$obj.dryRun } } } catch { $dry = $false }
+    try {
+      $ur = Invoke-TaskPilotSelfUpdate $Root $dry
+      Send-Json $Stream 200 @{ ok = ($ur.ExitCode -eq 0 -and -not $ur.TimedOut); exitCode = $ur.ExitCode; timedOut = $ur.TimedOut; output = $ur.StdOut; error = $ur.StdErr; state = (Get-TaskPilotUpdateState $Root) }
+    } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  $as = [regex]::Match($path, '^/api/agent-sessions/([A-Za-z0-9_.-]+)$')
+  if ($as.Success) {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $ss = Get-TaskPilotAgentSessions $Root $as.Groups[1].Value
+      Send-Json $Stream 200 @{ ok = $true; agent = $ss.Agent; executable = $ss.Executable; sessions = @($ss.Sessions) }
+    } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   $am = [regex]::Match($path, '^/api/agent-models/([A-Za-z0-9_.-]+)$')
   if ($am.Success) {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
@@ -327,7 +351,7 @@ function Handle-Request($Stream, $Req) {
 
   if ($path -eq "/api/block") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
-    if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     $block = Get-TaskBlock (Read-Utf8 $indexPath)
     if ($null -eq $block) { Send-Json $Stream 500 @{ ok = $false; error = "task JSON block not found" }; return }
     Send-Json $Stream 200 @{ ok = $true; block = $block }
@@ -374,7 +398,7 @@ function Handle-Request($Stream, $Req) {
     $newBlock = Get-TaskBlock $html
     if ($null -eq $newBlock) { Send-Json $Stream 400 @{ ok = $false; error = "task JSON block missing from html" }; return }
     try { $null = ($newBlock | ConvertFrom-Json) } catch { Send-Json $Stream 400 @{ ok = $false; error = "task JSON block is not valid JSON" }; return }
-    if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     $writeLock = New-Object System.Threading.Mutex($false, "Local\TaskPilotBoardWrite")
     $writeLocked = $false
     try { $writeLocked = $writeLock.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $writeLocked = $true }
@@ -382,7 +406,7 @@ function Handle-Request($Stream, $Req) {
     try {
       $current = Read-Utf8 $indexPath
       $curBlock = Get-TaskBlock $current
-      if ($null -eq $curBlock) { Send-Json $Stream 500 @{ ok = $false; error = "current index.html has no task JSON block" }; return }
+      if ($null -eq $curBlock) { Send-Json $Stream 500 @{ ok = $false; error = "current System/index.html has no task JSON block" }; return }
       if ($curBlock -ne $base.Trim()) {
         Send-Json $Stream 409 @{ ok = $false; error = "conflict"; block = $curBlock }
         return

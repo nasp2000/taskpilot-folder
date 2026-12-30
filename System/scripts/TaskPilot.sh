@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TaskPilot launcher for Linux / Raspberry Pi: starts the hidden local bridge and opens index.html.
+# TaskPilot launcher for Linux / Raspberry Pi: starts the hidden local bridge and opens System/index.html.
 # Requirements: PowerShell 7 (pwsh in PATH, TASKPILOT_PWSH=/path/to/pwsh, or portable System/Software/pwsh/pwsh).
 # Extra arguments are passed to TaskPilot-Bridge.ps1 (e.g. -NoBrowser, -Port 47800).
 set -u

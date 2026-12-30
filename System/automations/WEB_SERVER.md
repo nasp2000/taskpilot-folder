@@ -1,12 +1,12 @@
-# TaskPilot web server (index.html on local network) + boot start
+# TaskPilot web server (System/index.html on local network) + boot start
 
-`System/scripts/TaskPilot-Web.ps1` serves live `index.html` at **`http://<this-PC-IP>:8098/`** for LAN devices. Native PowerShell (5.1 Windows, 7 RPi/Linux), binds `0.0.0.0` via `TcpListener`, **no admin**, no packages.
+`System/scripts/TaskPilot-Web.ps1` serves live `System/index.html` at **`http://<this-PC-IP>:8098/`** for LAN devices. Native PowerShell (5.1 Windows, 7 RPi/Linux), binds `0.0.0.0` via `TcpListener`, **no admin**, no packages.
 
 **Routes:** `GET /`/`/index.html` page with network marker (hides local `Run now`/`Change`), saves with snapshot+`base` conflict check. `GET /healthz` `{ok:true,service:"TaskPilot-Web",port:8098}`; `GET /api/ping` `{ok:true,bridge:"TaskPilot-Web",network:true,port,windows}`; `GET /api/block`, `POST /api/save` (`X-TaskPilot: 1`; snapshots `System/Archive/index-snapshots/`). No `/api/run`, `/api/schedule`, arbitrary files.
 
 **HTTP Basic auth mandatory:** refuses start without `TASKPILOT_WEB_USER`+password/hash; bad/missing→`401`+`WWW-Authenticate`. Set **Copilot settings → Web page user / Web page password** (required with checkbox) or `-WebUser <user> -WebPass <password>`; only **SHA-256 hash** of `user:password` stored (`taskpilot-web.env` mode 600 Linux, task arguments Windows), never plaintext. `TASKPILOT_WEB_USER`+`TASKPILOT_WEB_PASS`/`TASKPILOT_WEB_PASS_HASH` manual starts. No credentials→nothing listens; `-Web`/`-WebOnly -Web` report `WebError`.
 
-**Boot start** via `-Web -WebUser <u> -WebPass <p>` or **Start the web page at boot** + credentials in `index.html` → Copilot settings:
+**Boot start** via `-Web -WebUser <u> -WebPass <p>` or **Start the web page at boot** + credentials in `System/index.html` → Copilot settings:
 - **Windows:** hidden per-user task `TaskPilot-Web` (`wscript.exe`→`Run-Hidden.vbs`→`powershell.exe -WindowStyle Hidden -File TaskPilot-Web.ps1 -Root <root> -Port 8098`); `BootTrigger` (15 s delay)+`LogonTrigger`; `ExecutionTimeLimit PT0S`; restarted on install; `-NoWeb`/uncheck removes.
 - **RPi/Linux:** systemd user unit `~/.config/systemd/user/taskpilot-web.service` (`Restart=always`, `WantedBy=default.target`), enabled+restarted; lingering enabled; `-NoWeb` disables/removes.
 

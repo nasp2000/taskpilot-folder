@@ -5,7 +5,7 @@
 .DESCRIPTION
   Two per-user tasks are managed here:
     - "TaskPilot-Watch" (default): logon trigger + repetition every <everyMinutes> minutes
-      (default: settings.everyMinutes from index.html), StartWhenAvailable (catches up after
+      (default: settings.everyMinutes from System/index.html), StartWhenAvailable (catches up after
       sleep/off), runs hidden: powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden
       -File System/scripts/TaskPilot-Watch.ps1 -Once
     - "TaskPilot-Awake" (-Awake): logon trigger, runs hidden forever TaskPilot-Awake.ps1
@@ -16,11 +16,11 @@
 
   If Task Scheduler refuses to create a task (company policy), it falls back to a hidden
   Startup-folder shortcut (watch runs in loop mode; awake runs the same script).
-  index.html (through System/scripts/TaskPilot.cmd -> TaskPilot-Bridge.ps1) calls this script
+  System/index.html (through System/scripts/TaskPilot.cmd -> TaskPilot-Bridge.ps1) calls this script
   automatically when you save settings.
 
 .PARAMETER EveryMinutes
-  Watcher repetition interval in minutes (1-1440). 0 = read settings.everyMinutes from index.html.
+  Watcher repetition interval in minutes (1-1440). 0 = read settings.everyMinutes from System/index.html.
 
 .PARAMETER TaskName
   Task Scheduler task name (default TaskPilot-Watch, or TaskPilot-Awake with -Awake).
@@ -104,7 +104,7 @@ if ($startupDir) {
 
 function Get-EveryFromIndex {
   $default = 30
-  $idx = Join-Path $Root "index.html"
+  $idx = Join-Path $Root "System/index.html"
   if (-not (Test-Path -LiteralPath $idx)) { return $default }
   try {
     $html = [System.IO.File]::ReadAllText($idx, [System.Text.Encoding]::UTF8)
@@ -370,7 +370,7 @@ function Test-WebInstalled {
 function Get-WebTaskXml([string]$AuthUser, [string]$AuthHash) {
   $user = [System.Security.SecurityElement]::Escape((Get-CurrentUser))
   $rootX = [System.Security.SecurityElement]::Escape($Root)
-  $desc = "TaskPilot web page: serves index.html on the local network with Basic authentication (port $WebPort, no admin)."
+  $desc = "TaskPilot web page: serves System/index.html on the local network with Basic authentication (port $WebPort, no admin)."
   $argsText = '//Nologo "' + $runnerVbs + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $webScript + '" -Root "' + $Root + '" -Port ' + $WebPort + ' -WebUser "' + $AuthUser + '" -WebPassHash "' + $AuthHash + '"'
   $argsX = [System.Security.SecurityElement]::Escape($argsText)
   return @"
@@ -476,7 +476,7 @@ function Install-WebBoot {
   try { & chmod 600 $envPath 2>$null } catch { }
   $unit = @"
 [Unit]
-Description=TaskPilot web page (index.html on the local network, Basic auth)
+Description=TaskPilot web page (System/index.html on the local network, Basic auth)
 After=network-online.target
 Wants=network-online.target
 

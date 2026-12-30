@@ -102,10 +102,10 @@ function Write-TestText([string]$Path, [string]$Text) {
 
 # ---------- Tests ----------
 Test-Run "Static layout, JSON blocks and script syntax" {
-  Test-Ok (Test-Path -LiteralPath (Join-Path $Root "index.html")) "index.html exists"
-  $h = [System.IO.File]::ReadAllText((Join-Path $Root "index.html"), [System.Text.Encoding]::UTF8)
+  Test-Ok (Test-Path -LiteralPath (Join-Path $Root "System/index.html")) "System/index.html exists"
+  $h = [System.IO.File]::ReadAllText((Join-Path $Root "System/index.html"), [System.Text.Encoding]::UTF8)
   $t = [regex]::Match($h, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
-  Test-Ok ($t.Success -and $null -ne ($t.Groups[1].Value | ConvertFrom-Json)) "index.html taskpilot-tasks JSON block valid"
+  Test-Ok ($t.Success -and $null -ne ($t.Groups[1].Value | ConvertFrom-Json)) "System/index.html taskpilot-tasks JSON block valid"
   $tp = [regex]::Match($h, '(?s)<script id="taskpilot-templates" type="application/json">\s*(.*?)\s*</script>')
   $embTpl = $tp.Groups[1].Value | ConvertFrom-Json
   $tplJson = Get-Content -Raw -LiteralPath (Join-Path $Root "System/task_templates.json") | ConvertFrom-Json
@@ -117,8 +117,12 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   $agents = @($agJson.agents)
   Test-Ok (@($agents | Where-Object { $_.id -eq 'copilot' -and @($_.platforms) -contains 'windows' -and @($_.platforms) -notcontains 'linux' }).Count -eq 1) "copilot registry is Windows-only"
   Test-Ok (@($agents | Where-Object { $_.id -eq 'opencode' -and $_.kind -eq 'cli' -and @($_.platforms) -contains 'windows' -and @($_.platforms) -contains 'linux' }).Count -eq 1) "opencode registry is CLI Windows+Linux"
-  Test-Ok ($h.Contains('id="agent-panel"') -and $h.Contains('/api/agent-run') -and $h.Contains('/api/agent-status')) "agent panel and API endpoints referenced in index.html"
+  Test-Ok ($h.Contains('id="agent-panel"') -and $h.Contains('/api/agent-run') -and $h.Contains('/api/agent-status')) "agent panel and API endpoints referenced in System/index.html"
   Test-Ok ($h.Contains('https://github.com/nasp2000/taskpilot-folder')) "footer repository link present"
+  Test-Ok ((Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Windows.vbs")) -and (Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Linux.sh")) -and -not (Test-Path -LiteralPath (Join-Path $Root "index.html"))) "root launchers exist and index.html moved to System/"
+  Test-Ok ($h.Contains('id="update-box"') -and $h.Contains('/api/update') -and $h.Contains('TaskPilot updates')) "settings expose TaskPilot update check/apply controls"
+  Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
+  Test-Ok ($h.Contains('TaskPilot-folder') -and $h.Contains('Work') -and $h.Contains('same structure')) "banner shows TaskPilot-folder and Work struct caption"
   $softFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root "System/Software") -Force | Where-Object { $_.Name -ne 'README.md' })
   Test-Ok ($softFiles.Count -eq 0) "System/Software has no bundled binaries (README only)"
   $bad = 0
@@ -210,6 +214,7 @@ $root = $env:TASKPILOT_ROOT
 $log = Join-Path $root "System/fake-args.txt"
 [System.IO.File]::AppendAllText($log, ("ARGS|" + ($all -join " ") + "`n"))
 if ($all.Count -gt 0 -and $all[0] -eq "models") { Write-Output "provider/model-a"; Write-Output "provider/model-b"; exit 0 }
+if ($all.Count -gt 0 -and $all[0] -eq "sessions") { Write-Output '[{"id":"ses_1","title":"Test session"}]'; exit 0 }
 $joined = $all -join " "
 if ($joined -match "fail-model") { [Console]::Error.WriteLine("boom"); exit 4 }
 if ($joined -match "slow-model") { Start-Sleep -Seconds 3; Write-Output "late"; exit 0 }
@@ -227,6 +232,7 @@ Write-Output "fake ok"
       $a.commandPaths = @()
       $a.args = @("-NoProfile", "-File", $fake, "run")
       $a.modelsArgs = @("-NoProfile", "-File", $fake, "models")
+      $a.sessionsArgs = @("-NoProfile", "-File", $fake, "sessions")
       $a.recommendedModels = @("provider/model-a")
     }
   }
@@ -239,7 +245,7 @@ Write-Output "fake ok"
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "would run T1 with OpenCode \(model provider/model-a\)") "runner dry-run reports task"
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T1 -> DONE") "runner executes to DONE"
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $task = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
   Test-Ok ($task.state -eq "DONE" -and $task.output -eq "Excel/T1_out.txt" -and $task.attempts -eq 1) "runner updates state/output/attempts"
   Test-Ok (Test-Path -LiteralPath (Join-Path $r "Done/Excel/T1.handover.md")) "runner DONE creates handover"
@@ -250,6 +256,9 @@ Write-Output "fake ok"
   $res = Invoke-TestScript $runner @("-Root", $r, "-ListModels", "-AgentId", "opencode")
   $models = $res.StdOut | ConvertFrom-Json
   Test-Ok ($res.ExitCode -eq 0 -and @($models.models).Count -eq 2 -and @($models.recommended) -contains "provider/model-a") "runner ListModels returns models/recommended"
+  $res = Invoke-TestScript $runner @("-Root", $r, "-ListSessions", "-AgentId", "opencode")
+  $sessions = $res.StdOut | ConvertFrom-Json
+  Test-Ok ($res.ExitCode -eq 0 -and @($sessions.sessions).Count -eq 1 -and $sessions.sessions[0].id -eq "ses_1" -and $sessions.sessions[0].title -eq "Test session") "runner ListSessions returns CLI sessions"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Review run","folder":"Excel","request":"x","agent":"opencode","requiresReview":true}')
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T2")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T2 -> REVIEW") "runner review task -> REVIEW"
@@ -262,7 +271,7 @@ Write-Output "fake ok"
   [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Slow run","folder":"Excel","request":"x","agent":"opencode","model":"slow-model"}'))
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T4", "-TimeoutSeconds", "1")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T4 -> BLOCKED") "runner timeout -> BLOCKED"
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $blk = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T4" })[0]
   Test-Ok ($blk.missing -match "timed out") "timeout reason recorded in missing"
 }
@@ -307,14 +316,14 @@ Already done.
 "@
   Write-TestText (Join-Path $tf "modelos/opencode_llms.md") $modelsMd
   $imp = Join-Path $r "System/scripts/Import-Tarefas.ps1"
-  $before = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $before = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $res = Invoke-TestScript $imp @("-TarefasDir", $tf, "-Root", $r, "-DryRun")
-  $after = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $after = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "would import: 3 task\(s\): T2, T5, T9" -and $res.StdOut -match "skipped closed: 1" -and $res.StdOut -match "recommended models parsed: 3") "importer dry-run previews open tasks/models"
   Test-Ok ($before -eq $after) "importer dry-run writes nothing"
   $res = Invoke-TestScript $imp @("-TarefasDir", $tf, "-Root", $r)
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "imported: 3 task\(s\)") "importer writes three Tarefas tasks natively"
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $tasks = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
   $t2 = @($tasks | Where-Object { $_.id -eq "T2" })[0]
   $t5 = @($tasks | Where-Object { $_.id -eq "T5" })[0]
@@ -328,7 +337,7 @@ Already done.
   Test-Ok ((@($oc.recommendedModels) -join ",") -eq "opencode/big-pickle,google/gemini-3.8-flash,opencode-go/hy4-flash") "Tarefas selected model table imported as recommendedModels (free then Go)"
   Test-Ok ($html.Contains("opencode/big-pickle")) "index agents block refreshed after model import"
   $res = Invoke-TestScript $imp @("-TarefasDir", $tf, "-Root", $r)
-  $html2 = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html2 = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $tasks2 = @(([regex]::Match($html2, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "imported: 0 task\(s\)" -and $res.StdOut -match "skipped duplicates: 3" -and $tasks2.Count -eq 3) "importer rerun is idempotent"
 }
@@ -351,13 +360,13 @@ $dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirector
   [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Two","folder":"Excel","request":"x","agent":"opencode"}'))
   Write-TestText (Join-Path $r "System/runner.json") '{"schema":"taskpilot.runner.v1","dailyLimit":1,"peak":{"enabled":false}}'
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once")
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $tasks = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T1 -> DONE" -and $res.StdOut -match "policy hold" -and ($tasks | Where-Object { $_.id -eq "T2" }).state -eq "NEW") "dailyLimit stops after one run and leaves next task queued"
   $st = Get-Content -Raw -LiteralPath (Join-Path $r "System/state/runner-state.json") | ConvertFrom-Json
   Test-Ok ($st.runsToday -eq 1 -and $st.dailyLimit -eq 1) "runner-state tracks runsToday/dailyLimit"
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T2")
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t2 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T2" })[0]
   Test-Ok ($t2.state -eq "NEW" -and $res.StdOut -match "policy hold" -and $res.StdOut -match "daily limit") "dailyLimit persists across invocations"
   $now = Get-Date
@@ -368,7 +377,7 @@ $dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirector
   $peakJson = ConvertTo-Json -Compress -InputObject @{ schema = "taskpilot.runner.v1"; dailyLimit = 0; peak = @{ enabled = $true; start = $start; end = $end; weekdays = @($today); skipDuringPeak = $true; blockedModelPatterns = @() } }
   Write-TestText (Join-Path $r "System/runner.json") $peakJson
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T2")
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t2 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T2" })[0]
   $st = Get-Content -Raw -LiteralPath (Join-Path $r "System/state/runner-state.json") | ConvertFrom-Json
   Test-Ok ($t2.state -eq "NEW" -and $res.StdOut -match "policy hold" -and $res.StdOut -match "peak" -and $st.state -eq "HOLD") "peak skipDuringPeak holds queued task and reports HOLD"
@@ -393,11 +402,11 @@ $dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirector
   [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Watcher opencode","folder":"Excel","request":"x","agent":"opencode"}'))
   $watch = Join-Path $r "System/scripts/TaskPilot-Watch.ps1"
   $res = Invoke-TestScript $watch @("-Root", $r, "-Once", "-DryRun", "-NoOpen")
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t1 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "no pending work" -and $t1.state -eq "NEW") "watcher dry-run ignores OpenCode task"
   $res = Invoke-TestScript $watch @("-Root", $r, "-Once", "-NoOpen")
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t1 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
   Test-Ok ($res.ExitCode -eq 0 -and $t1.state -eq "DONE" -and $res.StdOut -match "TaskPilot-Runner: T1 -> DONE") "watcher invokes runner for OpenCode task"
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "System/state/last-trigger-prompt.txt"))) "OpenCode-only task does not trigger Copilot prompt"
@@ -409,12 +418,13 @@ Test-Run "Web server auth, save/conflict and agent endpoints (fake CLI)" {
   Write-TestText $fake @'
 $all = @($args)
 if ($all.Count -gt 0 -and $all[0] -eq "models") { Write-Output "provider/model-a"; Write-Output "provider/model-b"; exit 0 }
+if ($all.Count -gt 0 -and $all[0] -eq "sessions") { Write-Output '[{"id":"ses_1","title":"Web session"}]'; exit 0 }
 $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::CreateDirectory($dir)
 [System.IO.File]::WriteAllText((Join-Path $dir ($env:TASKPILOT_TASK_ID + "_out.txt")), "ok")
 '@
   $agPath = Join-Path $r "System/agents.json"
   $ag = Get-Content -Raw -LiteralPath $agPath | ConvertFrom-Json
-  foreach ($a in @($ag.agents)) { if ($a.id -eq "opencode") { $a.command = $script:PS; $a.commandPaths = @(); $a.args = @("-NoProfile", "-File", $fake, "run"); $a.modelsArgs = @("-NoProfile", "-File", $fake, "models") } }
+  foreach ($a in @($ag.agents)) { if ($a.id -eq "opencode") { $a.command = $script:PS; $a.commandPaths = @(); $a.args = @("-NoProfile", "-File", $fake, "run"); $a.modelsArgs = @("-NoProfile", "-File", $fake, "models"); $a.sessionsArgs = @("-NoProfile", "-File", $fake, "sessions") } }
   Write-TestText $agPath (ConvertTo-Json -InputObject $ag -Depth 10)
   $port = 18200 + (Get-Random -Minimum 0 -Maximum 200)
   $env:TASKPILOT_WEB_USER = "test"; $env:TASKPILOT_WEB_PASS = "testpass"
@@ -431,8 +441,12 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   $ax = @{ Authorization = $auth.Authorization; "X-TaskPilot" = "1" }
   $r1 = Invoke-Http "GET" ($base + "/api/ping") $ax
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).network -eq $true) "web /api/ping returns network metadata"
+  $r1 = Invoke-Http "GET" ($base + "/api/update/status") $ax
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).ok -eq $true) "web update-status endpoint works"
   $r1 = Invoke-Http "GET" ($base + "/api/agent-models/opencode") $ax
   Test-Ok ($r1.Status -eq 200 -and @(($r1.Text | ConvertFrom-Json).models).Count -eq 2) "web agent-models endpoint lists fake models"
+  $r1 = Invoke-Http "GET" ($base + "/api/agent-sessions/opencode") $ax
+  Test-Ok ($r1.Status -eq 200 -and @(($r1.Text | ConvertFrom-Json).sessions).Count -eq 1 -and ($r1.Text | ConvertFrom-Json).sessions[0].id -eq "ses_1") "web agent-sessions endpoint lists CLI sessions"
   $r1 = Invoke-Http "GET" ($base + "/api/agent-status") $ax
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).ok -eq $true) "web agent-status endpoint works"
   $btn = Invoke-Http "GET" ($base + "/api/block") $ax
@@ -468,12 +482,16 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   Test-Ok (Wait-Http ($base + "/api/ping") @{} 40) "bridge starts on test port"
   $r1 = Invoke-Http "GET" ($base + "/api/agent-status")
   Test-Ok ($r1.Status -eq 403) "bridge agent-status requires X-TaskPilot"
+  $r1 = Invoke-Http "GET" ($base + "/api/update/status")
+  Test-Ok ($r1.Status -eq 403) "bridge update-status requires X-TaskPilot"
   $ax = @{ "X-TaskPilot" = "1" }
+  $r1 = Invoke-Http "GET" ($base + "/api/update/status") $ax
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).ok -eq $true) "bridge update-status endpoint works"
   $r1 = Invoke-Http "POST" ($base + "/api/agent-run") $ax "{}"
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).started -eq $true) "bridge agent-run starts background runner"
   $done = $false
   for ($i = 0; $i -lt 120; $i++) {
-    $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+    $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
     $t = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
     if ($t.state -eq "DONE") { $done = $true; break }
     Start-Sleep -Milliseconds 500
@@ -523,8 +541,8 @@ Test-Run "Self-update from local archive preserves user data" {
   $r = New-TempRoot
   $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
   [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Keep me","folder":"Excel","request":"x"}'))
-  $localIndex = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
-  $srcIndex = Get-Content -Raw -LiteralPath (Join-Path $Root "index.html")
+  $localIndex = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $srcIndex = Get-Content -Raw -LiteralPath (Join-Path $Root "System/index.html")
   $marker = "<!-- native-update-marker -->"
   $newIndex = $srcIndex.Replace("</body>", $marker + "`n</body>")
   $zip = Join-Path $r "update.zip"
@@ -536,7 +554,7 @@ Test-Run "Self-update from local archive preserves user data" {
     try {
       $entries = @{
         "taskpilot-folder-main/README.md" = "# UPDATED NATIVE`n";
-        "taskpilot-folder-main/index.html" = $newIndex;
+        "taskpilot-folder-main/System/index.html" = $newIndex;
         "taskpilot-folder-main/System/scripts/TaskPilot-Watch.ps1" = (Get-Content -Raw -LiteralPath (Join-Path $r "System/scripts/TaskPilot-Watch.ps1"));
         "taskpilot-folder-main/Work/evil.txt" = "EVIL";
         "taskpilot-folder-main/System/state/work-ledger.json" = '{"evil":true}'
@@ -554,7 +572,7 @@ Test-Run "Self-update from local archive preserves user data" {
   Test-Ok (-not (Get-Content -Raw -LiteralPath (Join-Path $r "README.md")).Contains("UPDATED NATIVE")) "self-update dry-run writes nothing"
   $res = Invoke-TestScript $upd @("-Root", $r, "-ArchivePath", $zip, "-CommitSha", "native123")
   Test-Ok ($res.ExitCode -eq 0 -and (Get-Content -Raw -LiteralPath (Join-Path $r "README.md")).Contains("UPDATED NATIVE")) "self-update applies source README"
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   Test-Ok ($html.Contains($marker) -and $html.Contains("Keep me")) "self-update merges new index with local tasks"
   Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r "System/state/work-ledger.json")).Contains('"schema"')) "self-update preserves work-ledger state"
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "Work/evil.txt"))) "self-update does not write Work files"

@@ -17,7 +17,7 @@ Missing **FreePlots**/**SolidCraft** → **don't ask user or download random bin
 
 ## MCP (LLM/agent)
 `System/Software/mcp.json` = helper-generated/refreshed `{ "mcp": { ... } }`, absolute paths.
-- `taskpilot`: `<powershell.exe or pwsh> -NoProfile [-ExecutionPolicy Bypass] -File <root>/System/scripts/TaskPilot-Mcp.ps1 -Root <root> -Mcp` — board stdio MCP: `taskpilot_list/get/add/claim/update/complete/block/approve/reject`; CLI (`-Command list|get|add|...`, `-Id`/`-Json`); updates `index.html` with snapshot+write lock; no downloaded tool.
+- `taskpilot`: `<powershell.exe or pwsh> -NoProfile [-ExecutionPolicy Bypass] -File <root>/System/scripts/TaskPilot-Mcp.ps1 -Root <root> -Mcp` — board stdio MCP: `taskpilot_list/get/add/claim/update/complete/block/approve/reject`; CLI (`-Command list|get|add|...`, `-Id`/`-Json`); updates `System/index.html` with snapshot+write lock; no downloaded tool.
 - `freeplots`: `<FreePlots> --mcp` / `--mcp-http 127.0.0.1:8767 --token ...`; `solidcraft`: `<solidcraft-cli> mcp --allow-path <TaskPilot root>`; `blender`: `<blender-mcp>` when installed (Blender running + add-on/socket), else `blenderCli` with `--background`.
 
 `taskpilot` CLI: `pwsh -NoProfile -File System/scripts/TaskPilot-Mcp.ps1 -Root . -Command list -Json '{"filter":"waiting"}'`. Never approve/reject for user; `REVIEW` waits for human. No credentials in URLs; no secrets in `mcp.json`.

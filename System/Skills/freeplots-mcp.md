@@ -4,7 +4,7 @@
 - **Updated:** 2026-12-27 (setup); **When to use:** data analysis/statistics/charts/plots (template `data-stats`) and `FreePlots` in `tools`.
 
 ## MCP
-`freeplots.json` = executable; app under `System/Software/`. Modes: `<path> --mcp` (stdio); `--mcp-http 127.0.0.1:8767 --token <secret>` (local HTTP; token env/secret store — **never** in `index.html`, task fields, `System/Skills/` or logs); `--mcp-live` (UI). Tools: stat sheets/columns, descriptive stats, capability, control charts, Pareto, regression, hypothesis tests, plots, session/plot read-back.
+`freeplots.json` = executable; app under `System/Software/`. Modes: `<path> --mcp` (stdio); `--mcp-http 127.0.0.1:8767 --token <secret>` (local HTTP; token env/secret store — **never** in `System/index.html`, task fields, `System/Skills/` or logs); `--mcp-live` (UI). Tools: stat sheets/columns, descriptive stats, capability, control charts, Pareto, regression, hypothesis tests, plots, session/plot read-back.
 
 ## Steps (`data-stats`)
 1. Confirm `FreePlots` in task `tools` + parallel rule (single slot). Missing binary → `System/scripts/Get-TaskPilotTools.cmd -Tool FreePlots` (Windows) / `System/scripts/Get-TaskPilotTools.sh -Tool FreePlots` (Linux/RPi); read `System/Software/freeplots.json`; official GitHub release only.

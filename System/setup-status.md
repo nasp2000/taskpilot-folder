@@ -8,18 +8,18 @@
 - [ ] Starter examples ready (`Work/Excel/`, `Work/Search/` + `Example/`); add your own `Work/<folder>/` folders as needed
 - [ ] `System/state/work-ledger.json` + `maintenance-state.json` present
 
-## Page (`index.html`)
+## Page (`System/index.html`)
 - [ ] Opens Edge/Chrome synced; tasks/priorities/states/checkpoint/settings visible
-- [ ] **Save index.html** once → auto-save on (or `System\scripts\TaskPilot.vbs`)
+- [ ] **Save System/index.html** once → auto-save on (or `System\scripts\TaskPilot.vbs`)
 - [ ] **Reload** shows drop-in tasks
 - [ ] Bridge hidden, `http://127.0.0.1:47800/`, snapshot + 409, `X-TaskPilot` writes
 - [ ] `System/task_templates.json` embedded; default folder fills
 - [ ] **Archive completed** only DONE/CANCELLED (`archivedAt`); Reopen DONE/BLOCKED/CANCELLED; Delete only NEW
 
 ## Copilot write-back
-- [ ] Read `System/AGENT.md`, `index.html`, `Work/`, `Example/`
+- [ ] Read `System/AGENT.md`, `System/index.html`, `Work/`, `Example/`
 - [ ] `Done/<folder>/` same subfolders; skip `Example/`/`request.*`
-- [ ] `index.html` JSON valid (allowed fields; snapshot first)
+- [ ] `System/index.html` JSON valid (allowed fields; snapshot first)
 - [ ] `System/Archive/T<n>.json` (`archivedAt`); `index-snapshots/` before writes
 - [ ] `work-ledger.json` (Size+Modified + outputs)
 - [ ] `TaskPilot_Database.xlsx` (`tblRuns`, `tblDeliverables`, `tblInstructions`, `tblSkills`); `execution.md`

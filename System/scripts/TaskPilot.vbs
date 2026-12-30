@@ -1,5 +1,5 @@
 ' TaskPilot.vbs - start the hidden TaskPilot local bridge (no console window, no admin).
-' The bridge serves index.html on http://127.0.0.1:47800/ and opens it in your browser;
+' The bridge serves System/index.html on http://127.0.0.1:47800/ and opens it in your browser;
 ' from that page you edit settings/tasks and it applies the Windows Task Scheduler tasks.
 Option Explicit
 Dim fso, sh, dir, script, cmd

@@ -49,8 +49,8 @@ function Get-TaskPilotBlockMatch([string]$Html) {
   return [regex]::Match($Html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
 }
 function Read-TaskPilotBoard([string]$Root) {
-  $indexPath = Join-Path $Root 'index.html'
-  if (-not (Test-Path -LiteralPath $indexPath -PathType Leaf)) { throw ('index.html not found in ' + $Root) }
+  $indexPath = Join-Path $Root 'System/index.html'
+  if (-not (Test-Path -LiteralPath $indexPath -PathType Leaf)) { throw ('System/index.html not found in ' + $Root) }
   $html = Read-TaskPilotUtf8 $indexPath
   $m = Get-TaskPilotBlockMatch $html
   if (-not $m.Success) { throw ('taskpilot-tasks JSON block not found in ' + $indexPath) }
@@ -468,6 +468,51 @@ function Invoke-TaskPilotProcess {
   try { if ($p.HasExited) { $code = [int]$p.ExitCode } } catch { }
   try { $p.Dispose() } catch { }
   return [pscustomobject]@{ ExitCode = $code; StdOut = $outText; StdErr = $errText; TimedOut = $timedOut }
+}
+function Get-TaskPilotAgentSessions([string]$RootPath, [string]$AgentId) {
+  $agent = Get-TaskPilotAgent $RootPath $AgentId
+  if ($null -eq $agent) { throw ("agent not found: " + $AgentId) }
+  if ([string](Get-TaskPilotProp $agent "kind" "") -ine "cli") { throw ("agent is not a CLI agent: " + $AgentId) }
+  $exe = Find-TaskPilotAgentCommand $RootPath $agent
+  if (-not $exe) { throw ("command not found for agent " + $AgentId) }
+  $argsList = @()
+  foreach ($a in @(Get-TaskPilotProp $agent "sessionsArgs" @())) { $argsList += [string]$a }
+  if ($argsList.Count -eq 0) { return [pscustomobject]@{ Agent = $AgentId; Executable = $exe; Sessions = @() } }
+  $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argsList -WorkingDirectory $RootPath -TimeoutSeconds 30
+  if ($res.TimedOut -or $res.ExitCode -ne 0) { throw ("sessions command failed (exit " + $res.ExitCode + "): " + (($res.StdErr + " " + $res.StdOut).Trim())) }
+  $sessions = @()
+  $txt = $res.StdOut.Trim()
+  if ($txt) {
+    try {
+      $parsed = $txt | ConvertFrom-Json
+      foreach ($s in @($parsed)) {
+        if ($null -eq $s) { continue }
+        $sessions += [ordered]@{
+          id = [string](Get-TaskPilotProp $s "id" "")
+          title = [string](Get-TaskPilotProp $s "title" "")
+          updated = Get-TaskPilotProp $s "updated" $null
+          created = Get-TaskPilotProp $s "created" $null
+        }
+      }
+    } catch { }
+  }
+  return [pscustomobject]@{ Agent = $AgentId; Executable = $exe; Sessions = @($sessions) }
+}
+function Get-TaskPilotUpdateState([string]$RootPath) {
+  $p = Join-Path (Join-Path (Join-Path $RootPath "System") "state") "update-state.json"
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
+  try { return (Read-TaskPilotUtf8 $p | ConvertFrom-Json) } catch { return $null }
+}
+function Invoke-TaskPilotSelfUpdate([string]$RootPath, [bool]$DryRun = $false) {
+  $updater = Join-Path (Join-Path (Join-Path $RootPath "System") "scripts") "Update-TaskPilot.ps1"
+  if (-not (Test-Path -LiteralPath $updater -PathType Leaf)) { throw "Update-TaskPilot.ps1 not found" }
+  $ps = Get-TaskPilotPowerShellCommand
+  $argsList = @()
+  if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $argsList += @("-ExecutionPolicy", "Bypass") }
+  $argsList += @("-NoProfile", "-File", $updater, "-Root", $RootPath)
+  if ($DryRun) { $argsList += "-DryRun" }
+  $res = Invoke-TaskPilotProcess -FilePath $ps -Arguments $argsList -WorkingDirectory $RootPath -TimeoutSeconds 180
+  return [pscustomobject]@{ ExitCode = $res.ExitCode; StdOut = $res.StdOut.Trim(); StdErr = $res.StdErr.Trim(); TimedOut = $res.TimedOut }
 }
 function Get-TaskPilotPowerShellCommand {
   $win = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)

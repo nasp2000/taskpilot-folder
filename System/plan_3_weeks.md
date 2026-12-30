@@ -1,6 +1,6 @@
 # 3-week plan — getting value from M365 Copilot ($30/month)
 
-> Historical. Live structure in `System/README.md` (root: `index.html`, `Work/`, `Done/`, `System/`; Temp/Archive/Skills/Software inside `System/`).
+> Historical. Live structure in `System/README.md` (root: `System/index.html`, `Work/`, `Done/`, `System/`; Temp/Archive/Skills/Software inside `System/`).
 
 **Week 1 — inventory:** OneDrive folders (TaskPilot: `Work/`, `Done/`, `System/templates/`); photo of machine plate → Excel "Insert > Data > From Picture" (do not type serial numbers); clean duplicates/missing serials/owners; counts by department/status.
 

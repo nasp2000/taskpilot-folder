@@ -14,7 +14,7 @@
   remains. It cannot unlock a Win+L session or override a company lock policy.
 
   Runs hidden (powershell.exe -WindowStyle Hidden) from Task Scheduler at logon ("TaskPilot-Awake",
-  installed from index.html / Install-TaskPilotScheduler.ps1 -Awake) or a Startup shortcut.
+  installed from System/index.html / Install-TaskPilotScheduler.ps1 -Awake) or a Startup shortcut.
   Single instance (mutex Local\TaskPilotAwake).
 
 .PARAMETER IntervalSeconds

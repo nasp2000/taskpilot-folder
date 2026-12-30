@@ -1,8 +1,8 @@
 # Automation with Power Automate (or the local Windows watcher)
 
-**No browser needed open.** `index.html` plain file: flows read/write JSON block, agent edits it, page optional. Power Automate **optional**; `WINDOWS_WATCHER.md` (hidden bridge + Task Scheduler watcher + auto-paste + keep-awake, no admin/Power Automate) covers local loop.
+**No browser needed open.** `System/index.html` plain file: flows read/write JSON block, agent edits it, page optional. Power Automate **optional**; `WINDOWS_WATCHER.md` (hidden bridge + Task Scheduler watcher + auto-paste + keep-awake, no admin/Power Automate) covers local loop.
 
-## Task JSON in `index.html`
+## Task JSON in `System/index.html`
 `<script id="taskpilot-tasks" type="application/json">...</script>`: `schema`, `nextId`, `updated`, `settings` (`schedule {mode,start,end}`, `everyMinutes`, `parallelism`, `staleMinutes`, `notifyTeams`, `maintenance {enabled,days,time}`), `tasks[]` with `id,title,template,state,type,folder,tools,requester,fields(object),sites(array),notes,priority,notBefore,request,criteria,reopenNote,lastProgress,missing,output,checkpoint,checkpointReady,attempts,failures,claimedAt,retryAfter,archivedAt,createdAt,updatedAt`; checkpoint sections Done/In progress/Next step/Open questions.
 States `NEW`, `STARTED`, `IN_PROGRESS`, `BLOCKED`, `DONE`, `REOPEN`, `CANCELLED`; runnable `NEW`, `STARTED`, `IN_PROGRESS`, `REOPEN` (last two include checkpoint continuation — never exclude `IN_PROGRESS`).
 
@@ -17,10 +17,10 @@ States `NEW`, `STARTED`, `IN_PROGRESS`, `BLOCKED`, `DONE`, `REOPEN`, `CANCELLED`
 ## Flow A — Work/ detector
 - **Trigger:** OneDrive for Business **When a file is created (properties only)** (opt. modified) in `/TaskPilot/Work`, subfolders on (or SharePoint *When a file is created in a folder* recursive); ignore `~$*`/`.…`/`*.tmp`; concurrency 1.
 - **Delay 15 min** (settle+debounce); confirm exists, `LastModified` ≥15 min; `RelPath` relative to `Work/`.
-- Read `index.html` → `ScheduleOpen`; closed → no agent call, optional Teams "queued", rely on Flow B/watcher or *Delay until* window.
+- Read `System/index.html` → `ScheduleOpen`; closed → no agent call, optional Teams "queued", rely on Flow B/watcher or *Delay until* window.
 - Path `/Example/`: agent rebuilds folder skill (`System/instructions/<folder>/instructions.md` latest wins; `learning.json` sha256/size/modified+learnedAt; log Instructions; no work in folder until done; Example never work/Done; others untouched).
 - Otherwise call agent for `Work/<RelPath>`: follow `System/AGENT.md`; request.txt/_request.txt/request.md=request (not data/Done); SETTLE ≥15 min; skip DONE matching Size/Modified+Done/ outputs; create nextId task if none covers pending (title `"<Requester name> — <title>"` if Teams requester, folder=relative, template/fields/sites/tools per `System/task_templates.json`, attempts 0/failures 0/checkpoint `""`); archive; LEARN FIRST before folder (view all examples, rewrite instructions.md latest wins, update learning.json; ask if blocked); resume `IN_PROGRESS` checkpoint first; Temp copies; outputs `Done/<folder>/` same subfolders (skip Example/, request.*); ledger Size/Modified/state/outputs; Archive/T<n>.json+archivedAt; pre-edit snapshot; DB/log; untrusted; missing→BLOCKED exact question. No agent action → post to Teams (Flow bot).
-- Agent writes only `Done/`/`System/`/`System/Archive/`/`System/Skills/`/`index.html`, never `Work/` (no trigger loops). Optional validator: read+extract+Parse JSON; failure notifies Teams pointing `System/Archive/index-snapshots/`; never rewrites `index.html`.
+- Agent writes only `Done/`/`System/`/`System/Archive/`/`System/Skills/`/`System/index.html`, never `Work/` (no trigger loops). Optional validator: read+extract+Parse JSON; failure notifies Teams pointing `System/Archive/index-snapshots/`; never rewrites `System/index.html`.
 - **Batch burst:** after 15 min list `Work/<folder>` properties; keep files `Size`/`Modified` not `Done` in ledger; one prompt with list+metadata; one call/folder/debounce.
 
 ## Flow B — scheduled queue scan
@@ -32,6 +32,6 @@ States `NEW`, `STARTED`, `IN_PROGRESS`, `BLOCKED`, `DONE`, `REOPEN`, `CANCELLED`
 - **Call agent** (Copilot Studio/agent connector): `parallelism: 1` one call default; never exclude `IN_PROGRESS`/checkpoints. `parallelism: 2` later: up to 2 calls/tick (two branches/concurrency 2), claim protocol; test write-back first. Fallback: post prompt to Teams; optional validator.
 
 ## Local watcher / Teams / notes
-- **Local watcher:** `System/scripts/TaskPilot-Watch.ps1` hidden from per-user Task Scheduler task installed by `index.html` via bridge (`TaskPilot.vbs`, no admin); same gate every `everyMinutes` (`Work/` vs ledger `Size`/`Modified`/`sha256`, Example vs instructions, runnable/checkpoints, schedule); POSTs `{"prompt":"..."}` to Flow/agent URL (`TASKPILOT_FLOW_URL`/`-FlowUrl`) or opens Copilot+auto-paste/Enter (`TaskPilot-Awake.ps1`); see `WINDOWS_WATCHER.md`. One detector only.
+- **Local watcher:** `System/scripts/TaskPilot-Watch.ps1` hidden from per-user Task Scheduler task installed by `System/index.html` via bridge (`TaskPilot.vbs`, no admin); same gate every `everyMinutes` (`Work/` vs ledger `Size`/`Modified`/`sha256`, Example vs instructions, runnable/checkpoints, schedule); POSTs `{"prompt":"..."}` to Flow/agent URL (`TASKPILOT_FLOW_URL`/`-FlowUrl`) or opens Copilot+auto-paste/Enter (`TaskPilot-Awake.ps1`); see `WINDOWS_WATCHER.md`. One detector only.
 - **`settings.notifyTeams`** (default on): **DONE**/**BLOCKED** → one Teams message to `requester` if known else owner/channel. DONE: `T<n>`, title, summary, output path/link; BLOCKED: `T<n>`, title, exact `missing`; false=no automatic. **One** sender (agent Teams action or flow with `System/logs/teams-notified.json` dedup); audit summary same option. See `TEAMS.md`.
-- **Write-back:** agent edits `index.html` (no browser); copy `System/Archive/index-snapshots/index-YYYYMMDD-HHMMSS.html` first; only allowed `AGENT.md` fields; valid JSON; `parallelism: 1` until proven. Can't write `index.html`/Excel/Office → return exact JSON change+contents for flow/page editor; test `PILOT.md`.
+- **Write-back:** agent edits `System/index.html` (no browser); copy `System/Archive/index-snapshots/index-YYYYMMDD-HHMMSS.html` first; only allowed `AGENT.md` fields; valid JSON; `parallelism: 1` until proven. Can't write `System/index.html`/Excel/Office → return exact JSON change+contents for flow/page editor; test `PILOT.md`.

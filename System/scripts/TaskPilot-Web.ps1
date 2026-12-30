@@ -1,5 +1,5 @@
 # TaskPilot network web server (native PowerShell 5.1 / 7, no dependencies).
-# Serves index.html on 0.0.0.0 (default port 8098) and saves edits back to index.html
+# Serves System/index.html on 0.0.0.0 (default port 8098) and saves edits back to System/index.html
 # with snapshots + conflict detection (same contract as the local bridge, no scheduler/run endpoints).
 # Optional HTTP Basic auth: set TASKPILOT_WEB_USER and TASKPILOT_WEB_PASS in the service/process environment.
 param(
@@ -16,7 +16,7 @@ if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../.."))
 }
 $Root = [System.IO.Path]::GetFullPath($Root)
-$indexPath = Join-Path $Root "index.html"
+$indexPath = Join-Path $Root "System/index.html"
 $onWindows = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
 if ([string]::IsNullOrWhiteSpace($WebUser)) { $WebUser = [string]$env:TASKPILOT_WEB_USER }
 if ([string]::IsNullOrWhiteSpace($WebPass)) { $WebPass = [string]$env:TASKPILOT_WEB_PASS }
@@ -157,7 +157,7 @@ function Handle-WebRequest($Stream, $Req) {
   }
   if ($path -eq "/" -or $path -eq "/index.html") {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
-    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     $html = Read-Utf8 $indexPath
     $inject = "<script>window.__TASKPILOT_NETWORK__=true;</script>"
     if ($html -match '(?i)</head>') {
@@ -200,6 +200,30 @@ function Handle-WebRequest($Stream, $Req) {
     } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/update/status") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    Send-WebJson $Stream 200 @{ ok = $true; state = (Get-TaskPilotUpdateState $Root) }
+    return
+  }
+  if ($path -eq "/api/update") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $dry = $false
+    try { if ($body) { $obj = $body | ConvertFrom-Json; if ($null -ne $obj -and $obj.PSObject.Properties.Name -contains "dryRun") { $dry = [bool]$obj.dryRun } } } catch { $dry = $false }
+    try {
+      $ur = Invoke-TaskPilotSelfUpdate $Root $dry
+      Send-WebJson $Stream 200 @{ ok = ($ur.ExitCode -eq 0 -and -not $ur.TimedOut); exitCode = $ur.ExitCode; timedOut = $ur.TimedOut; output = $ur.StdOut; error = $ur.StdErr; state = (Get-TaskPilotUpdateState $Root) }
+    } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  $as = [regex]::Match($path, '^/api/agent-sessions/([A-Za-z0-9_.-]+)$')
+  if ($as.Success) {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $ss = Get-TaskPilotAgentSessions $Root $as.Groups[1].Value
+      Send-WebJson $Stream 200 @{ ok = $true; agent = $ss.Agent; executable = $ss.Executable; sessions = @($ss.Sessions) }
+    } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   $am = [regex]::Match($path, '^/api/agent-models/([A-Za-z0-9_.-]+)$')
   if ($am.Success) {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
@@ -214,7 +238,7 @@ function Handle-WebRequest($Stream, $Req) {
 
   if ($path -eq "/api/block") {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
-    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     $block = Get-TaskBlock (Read-Utf8 $indexPath)
     if ($null -eq $block) { Send-WebJson $Stream 500 @{ ok = $false; error = "task JSON block not found" }; return }
     Send-WebJson $Stream 200 @{ ok = $true; block = $block; network = $true }
@@ -232,7 +256,7 @@ function Handle-WebRequest($Stream, $Req) {
     $newBlock = Get-TaskBlock $html
     if ($null -eq $newBlock) { Send-WebJson $Stream 400 @{ ok = $false; error = "html has no task JSON block" }; return }
     try { $null = $newBlock | ConvertFrom-Json } catch { Send-WebJson $Stream 400 @{ ok = $false; error = "task JSON block is not valid JSON" }; return }
-    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "index.html not found" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     $writeLock = New-Object System.Threading.Mutex($false, "Local\TaskPilotBoardWrite")
     $writeLocked = $false
     try { $writeLocked = $writeLock.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $writeLocked = $true }

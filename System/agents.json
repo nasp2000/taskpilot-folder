@@ -47,6 +47,14 @@
       "sessionArgs": [
         "--session",
         "{session}"
+      ],
+      "sessionsArgs": [
+        "session",
+        "list",
+        "--format",
+        "json",
+        "--max-count",
+        "20"
       ]
     }
   ]

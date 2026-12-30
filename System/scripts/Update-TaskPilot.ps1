@@ -1,5 +1,5 @@
 # TaskPilot self-update from the public GitHub repository (portable, no admin).
-# Preserves user data (index.html tasks/settings, Work/, Done/, state, logs, archive, software, skills, templates)
+# Preserves user data (System/index.html tasks/settings, Work/, Done/, state, logs, archive, software, skills, templates)
 # and backs up every replaced source file under System/Archive/update-backups/.
 #
 # Manual:
@@ -24,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($Root)) {
 } else {
   $Root = [System.IO.Path]::GetFullPath($Root)
 }
-if (-not (Test-Path -LiteralPath (Join-Path $Root "index.html") -PathType Leaf)) { throw ("index.html not found in TaskPilot root: " + $Root) }
+if (-not (Test-Path -LiteralPath (Join-Path $Root "System/index.html") -PathType Leaf)) { throw ("System/index.html not found in TaskPilot root: " + $Root) }
 $onWindows = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
 
 function Read-Utf8([string]$Path) { return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) }
@@ -56,7 +56,7 @@ function Write-UpdateLog([string]$Line) {
 }
 function Test-IsUpdateRel([string]$Rel) {
   $r = $Rel.Replace('\', '/')
-  if ($r -eq 'index.html' -or $r -eq 'README.md' -or $r -eq 'LICENSE' -or $r -eq '.gitignore' -or $r -eq '.gitattributes') { return $true }
+  if ($r -eq 'System/index.html' -or $r -eq 'README.md' -or $r -eq 'LICENSE' -or $r -eq '.gitignore' -or $r -eq '.gitattributes' -or $r -eq 'TaskPilot-Windows.vbs' -or $r -eq 'TaskPilot-Linux.sh') { return $true }
   if ($r -eq 'System/task_templates.json' -or $r -eq 'System/task_templates.md' -or $r -eq 'System/agents.json' -or $r -eq 'System/runner.json') { return $true }
   if ($r -match '^System/(AGENT|CLONE|DOCGEN|PILOT|PORTABILITY|README|SETUP|plan_3_weeks|prompts|prompt_start)\.md$') { return $true }
   if ($r -match '^System/(scripts|automations|Skills|pilot|tests)/') { return $true }
@@ -156,24 +156,27 @@ try {
     }
   } finally { $zip.Dispose() }
 
-  if (-not (Test-Path -LiteralPath (Join-Path $stageDir "index.html") -PathType Leaf)) { throw "update archive is missing index.html" }
+  if (-not (Test-Path -LiteralPath (Join-Path $stageDir "System/index.html") -PathType Leaf)) { throw "update archive is missing System/index.html" }
   if (-not (Test-Path -LiteralPath (Join-Path $stageDir "System/scripts/TaskPilot-Watch.ps1") -PathType Leaf)) { throw "update archive is missing System/scripts/TaskPilot-Watch.ps1" }
 
-  # Merge the new index.html source with the user's local task/settings block.
-  $localIndex = Join-Path $Root "index.html"
+  # Merge the new System/index.html source with the user's local task/settings block.
+  $localIndex = Join-Path $Root "System/index.html"
+  $legacyIndex = Join-Path $Root "index.html"
+  $legacyUsed = $false
+  if (-not (Test-Path -LiteralPath $localIndex -PathType Leaf) -and (Test-Path -LiteralPath $legacyIndex -PathType Leaf)) { $localIndex = $legacyIndex; $legacyUsed = $true }
   $localHtml = Read-Utf8 $localIndex
   $localMatch = Get-BlockMatch $localHtml
-  if (-not $localMatch.Success) { throw "local index.html has no taskpilot-tasks JSON block" }
+  if (-not $localMatch.Success) { throw "local System/index.html has no taskpilot-tasks JSON block" }
   try { $null = ($localMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "local taskpilot-tasks block is not valid JSON" }
-  $newIndexStage = Join-Path $stageDir "index.html"
+  $newIndexStage = Join-Path $stageDir "System/index.html"
   $newHtml = Read-Utf8 $newIndexStage
   $newMatch = Get-BlockMatch $newHtml
-  if (-not $newMatch.Success) { throw "update index.html has no taskpilot-tasks JSON block" }
+  if (-not $newMatch.Success) { throw "update System/index.html has no taskpilot-tasks JSON block" }
   try { $null = ($newMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "update taskpilot-tasks block is not valid JSON" }
   $lg = $newMatch.Groups[1]
   $mergedHtml = $newHtml.Substring(0, $lg.Index) + $localMatch.Groups[1].Value + $newHtml.Substring($lg.Index + $lg.Length)
   $mergedMatch = Get-BlockMatch $mergedHtml
-  if (-not $mergedMatch.Success) { throw "merged index.html lost the taskpilot-tasks block" }
+  if (-not $mergedMatch.Success) { throw "merged System/index.html lost the taskpilot-tasks block" }
   try { $null = ($mergedMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "merged taskpilot-tasks block is not valid JSON" }
   Write-Utf8 $newIndexStage $mergedHtml
 
@@ -244,6 +247,13 @@ try {
     backup = $backupRel
   }
   Write-Utf8 (Get-UpdateStatePath) (ConvertTo-Json -InputObject $stOut -Depth 8)
+  if ($legacyUsed -and (Test-Path -LiteralPath (Join-Path $Root "System/index.html") -PathType Leaf) -and (Test-Path -LiteralPath $legacyIndex -PathType Leaf)) {
+    try {
+      $lb = Join-Path $backupDir "index.html.legacy"
+      [System.IO.File]::Copy($legacyIndex, $lb, $true)
+      Remove-Item -LiteralPath $legacyIndex -Force
+    } catch { }
+  }
   Write-UpdateLog ("- " + $nowText + " | updated " + $shortOld + " -> " + $shortNew + " | " + $changed.Count + " file(s) | backup " + $backupRel)
   Write-Output ("TaskPilot-Update: updated " + $shortOld + " -> " + $shortNew + " (" + $changed.Count + " file(s); backup " + $backupRel + ")")
   exit 0

@@ -34,8 +34,8 @@ if ([string]::IsNullOrWhiteSpace($Root)) {
 } else {
   $Root = [System.IO.Path]::GetFullPath($Root)
 }
-if (-not (Test-Path -LiteralPath (Join-Path $Root "index.html") -PathType Leaf)) {
-  throw ("index.html not found in TaskPilot root: " + $Root)
+if (-not (Test-Path -LiteralPath (Join-Path $Root "System/index.html") -PathType Leaf)) {
+  throw ("System/index.html not found in TaskPilot root: " + $Root)
 }
 
 $script:TaskPilotStatesList = @('NEW','STARTED','IN_PROGRESS','BLOCKED','REVIEW','DONE','REOPEN','CANCELLED')

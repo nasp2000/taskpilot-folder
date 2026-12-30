@@ -1,10 +1,10 @@
 # Prompts that work
 
-Starting points; templates in `index.html` (`System/task_templates.md`) compose board requests. Keep working prompts here.
+Starting points; templates in `System/index.html` (`System/task_templates.md`) compose board requests. Keep working prompts here.
 
 ## Modes
 
-- **Board:** **New request** in `index.html` or paste `System/prompt_start.md`.
+- **Board:** **New request** in `System/index.html` or paste `System/prompt_start.md`.
 - **Drop-in:** input files + optional `request.txt` in `Work/<folder>/`; detector wakes Copilot. Good `request.txt`: `Task: ... / Input: ... / Rules: follow Example/ in this folder; use System/templates/<template>; save in Done/<folder>/ / Output: ... / Constraints / Notes`.
 
 ## Common prompts
