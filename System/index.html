@@ -383,6 +383,8 @@
     <div class="sched-side">
       <button type="button" class="btn sm primary" id="btn-agent-run" title="Run one TaskPilot runner pass now">Run agent now</button>
       <button type="button" class="btn sm" id="btn-agent-refresh">Refresh</button>
+      <button type="button" class="btn sm" id="btn-agent-pause" title="Pause or resume scheduling new CLI-agent tasks">Pause</button>
+      <button type="button" class="btn sm danger" id="btn-agent-stop" title="Cancel the currently running CLI-agent task" disabled>Stop running</button>
     </div>
   </section>
 
@@ -2341,6 +2343,8 @@
   });
   $('#btn-agent-run').addEventListener('click', runAgentNow);
   $('#btn-agent-refresh').addEventListener('click', function () { refreshAgentStatus(); renderAgentPanel(); });
+  $('#btn-agent-pause').addEventListener('click', toggleRunnerPause);
+  $('#btn-agent-stop').addEventListener('click', cancelRunningAgent);
   setInterval(refreshAgentStatus, 4000);
   $('#btn-schedule').addEventListener('click', function () {
     $('#s-mode').value = DATA.settings.schedule.mode;
@@ -2798,6 +2802,7 @@
   $('#btn-update-check').addEventListener('click', function () { runSelfUpdate(true); });
   $('#btn-update-now').addEventListener('click', function () { runSelfUpdate(false); });
   var lastAgentState = null;
+  var runnerPaused = false;
   function agentPanelVisible() {
     var ac = DATA.settings && DATA.settings.automation && DATA.settings.automation.agentChoice === true;
     var hasCli = DATA.tasks.some(function (t) { return t.agent && t.agent !== 'copilot'; });
@@ -2823,6 +2828,15 @@
     } else {
       $('#agent-detail').textContent = 'Run agent now executes one TaskPilot runner pass.';
     }
+    var pb = $('#btn-agent-pause'); if (pb) pb.textContent = runnerPaused ? 'Resume' : 'Pause';
+    var sb = $('#btn-agent-stop');
+    if (sb) {
+      var runningId = null;
+      if (lastAgentState && lastAgentState.state === 'RUNNING' && lastAgentState.taskId) runningId = lastAgentState.taskId;
+      if (!runningId) { for (var ri = 0; ri < DATA.tasks.length; ri++) { var rt = DATA.tasks[ri]; if (rt.agent && rt.agent !== 'copilot' && (rt.state === 'STARTED' || rt.state === 'IN_PROGRESS')) { runningId = rt.id; break; } } }
+      sb.disabled = !runningId;
+      sb.setAttribute('data-task-id', runningId || '');
+    }
   }
   function refreshAgentStatus() {
     if (!agentPanelVisible()) return;
@@ -2831,9 +2845,26 @@
       fetch('/api/agent-status', { headers: { 'X-TaskPilot': '1' } })
         .then(function (r) { return r && r.ok ? r.json() : null; })
         .then(function (d) {
-          if (d && d.ok) { lastAgentState = d.state || null; renderAgentPanel(); }
+          if (d && d.ok) { lastAgentState = d.state || null; runnerPaused = !!d.paused; renderAgentPanel(); }
         }).catch(function () { });
     } catch (e) { }
+  }
+  function toggleRunnerPause() {
+    if (!httpMode()) { toast('Open via TaskPilot launcher/web page to pause the runner.'); return; }
+    fetch('/api/agent-pause', { method: 'POST', headers: { 'X-TaskPilot': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ paused: !runnerPaused }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (!d.ok) throw new Error(d.error || 'pause failed'); runnerPaused = !!d.paused; renderAgentPanel(); toast(runnerPaused ? 'Agent runner paused.' : 'Agent runner resumed.'); })
+      .catch(function (e) { toast('Pause failed: ' + (e && e.message ? e.message : String(e))); });
+  }
+  function cancelRunningAgent() {
+    if (!httpMode()) { toast('Open via TaskPilot launcher/web page to cancel.'); return; }
+    var btn = $('#btn-agent-stop');
+    var tid = (btn && btn.getAttribute('data-task-id')) || (lastAgentState && lastAgentState.state === 'RUNNING' ? lastAgentState.taskId : '');
+    if (!tid) { toast('No running agent task.'); return; }
+    fetch('/api/agent-cancel', { method: 'POST', headers: { 'X-TaskPilot': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId: tid }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (!d.ok) throw new Error(d.error || 'cancel failed'); toast('Cancel requested for ' + tid + '.'); setTimeout(refreshAgentStatus, 1000); })
+      .catch(function (e) { toast('Cancel failed: ' + (e && e.message ? e.message : String(e))); });
   }
   function runAgentNow() {
     if (!(typeof bridgeMode !== 'undefined' && bridgeMode) && !/^https?:$/.test(location.protocol)) {

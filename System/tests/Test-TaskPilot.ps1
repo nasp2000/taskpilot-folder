@@ -121,6 +121,7 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok ($h.Contains('https://github.com/nasp2000/taskpilot-folder')) "footer repository link present"
   Test-Ok ((Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Windows.vbs")) -and (Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Linux.sh")) -and -not (Test-Path -LiteralPath (Join-Path $Root "index.html"))) "root launchers exist and index.html moved to System/"
   Test-Ok ($h.Contains('id="update-box"') -and $h.Contains('/api/update') -and $h.Contains('TaskPilot updates')) "settings expose TaskPilot update check/apply controls"
+  Test-Ok ($h.Contains('id="btn-agent-pause"') -and $h.Contains('id="btn-agent-stop"') -and $h.Contains('/api/agent-pause') -and $h.Contains('/api/agent-cancel')) "agent panel exposes pause and cancel controls"
   Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
   Test-Ok ($h.Contains('TaskPilot-folder') -and $h.Contains('Work') -and $h.Contains('same structure')) "banner shows TaskPilot-folder and Work struct caption"
   $softFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root "System/Software") -Force | Where-Object { $_.Name -ne 'README.md' })
@@ -468,6 +469,8 @@ Test-Run "Bridge endpoints and background agent run" {
   $r = New-TempRoot
   $fake = Join-Path $r "System/fake-agent.ps1"
   Write-TestText $fake @'
+$joined = (@($args) -join " ")
+if ($joined -match "slow-model") { Start-Sleep -Seconds 30; exit 0 }
 $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::CreateDirectory($dir)
 [System.IO.File]::WriteAllText((Join-Path $dir ($env:TASKPILOT_TASK_ID + "_out.txt")), "ok")
 '@
@@ -499,6 +502,37 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   Test-Ok $done "bridge background run completes OpenCode task"
   $r1 = Invoke-Http "GET" ($base + "/api/agent-status") $ax
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).state.taskId -eq "T1") "bridge agent-status reflects last run"
+  $r1 = Invoke-Http "POST" ($base + "/api/agent-pause") $ax '{"paused":true}'
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).paused -eq $true) "bridge agent-pause sets paused"
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Paused task","folder":"Excel","request":"x","agent":"opencode"}'))
+  [void](Invoke-Http "POST" ($base + "/api/agent-run") $ax "{}")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $tp2 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T2" })[0]
+  Test-Ok ($tp2.state -eq "NEW") "paused runner leaves queued task NEW"
+  $r1 = Invoke-Http "GET" ($base + "/api/agent-status") $ax
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).paused -eq $true) "agent-status reports paused flag"
+  $r1 = Invoke-Http "POST" ($base + "/api/agent-pause") $ax '{"paused":false}'
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).paused -eq $false) "bridge agent-pause resumes"
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Cancel task","folder":"Excel","request":"x","agent":"opencode","model":"slow-model"}'))
+  [void](Invoke-Http "POST" ($base + "/api/agent-run") $ax '{"taskId":"T3"}')
+  $started = $false
+  for ($i = 0; $i -lt 80; $i++) {
+    $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+    $t3 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T3" })[0]
+    if ($t3.state -eq "STARTED") { $started = $true; break }
+    Start-Sleep -Milliseconds 500
+  }
+  Test-Ok $started "slow agent task becomes STARTED"
+  $r1 = Invoke-Http "POST" ($base + "/api/agent-cancel") $ax '{"taskId":"T3"}'
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).ok -eq $true) "bridge agent-cancel accepts taskId"
+  $reopened = $false
+  for ($i = 0; $i -lt 60; $i++) {
+    $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+    $t3 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T3" })[0]
+    if ($t3.state -eq "REOPEN") { $reopened = $true; break }
+    Start-Sleep -Milliseconds 500
+  }
+  Test-Ok $reopened "cancelled running task returns to REOPEN"
   Stop-TestProcess $br
 }
 

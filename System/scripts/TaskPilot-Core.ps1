@@ -423,7 +423,7 @@ function ConvertTo-TaskPilotArgString([string]$Arg) {
   return $sb.ToString()
 }
 function Invoke-TaskPilotProcess {
-  param([string]$FilePath, [string[]]$Arguments = @(), [string]$WorkingDirectory = "", [int]$TimeoutSeconds = 30, [hashtable]$Environment = @{})
+  param([string]$FilePath, [string[]]$Arguments = @(), [string]$WorkingDirectory = "", [int]$TimeoutSeconds = 30, [hashtable]$Environment = @{}, [string]$CancelFile = "")
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $FilePath
   $psi.UseShellExecute = $false
@@ -450,10 +450,15 @@ function Invoke-TaskPilotProcess {
   $outTask = $p.StandardOutput.ReadToEndAsync()
   $errTask = $p.StandardError.ReadToEndAsync()
   $ms = [Math]::Max(1000, [int]$TimeoutSeconds * 1000)
-  $exited = $p.WaitForExit($ms)
+  $deadline = (Get-Date).AddMilliseconds($ms)
   $timedOut = $false
-  if (-not $exited) {
-    $timedOut = $true
+  $canceled = $false
+  while ($true) {
+    if ($p.WaitForExit(250)) { break }
+    if ($CancelFile -and (Test-Path -LiteralPath $CancelFile -PathType Leaf)) { $canceled = $true; break }
+    if ((Get-Date) -ge $deadline) { $timedOut = $true; break }
+  }
+  if ($timedOut -or $canceled) {
     $win = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
     try {
       if ($win) { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null }
@@ -467,7 +472,7 @@ function Invoke-TaskPilotProcess {
   $code = -1
   try { if ($p.HasExited) { $code = [int]$p.ExitCode } } catch { }
   try { $p.Dispose() } catch { }
-  return [pscustomobject]@{ ExitCode = $code; StdOut = $outText; StdErr = $errText; TimedOut = $timedOut }
+  return [pscustomobject]@{ ExitCode = $code; StdOut = $outText; StdErr = $errText; TimedOut = $timedOut; Canceled = $canceled }
 }
 function Get-TaskPilotAgentSessions([string]$RootPath, [string]$AgentId) {
   $agent = Get-TaskPilotAgent $RootPath $AgentId

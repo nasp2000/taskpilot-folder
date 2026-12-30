@@ -236,18 +236,23 @@ function Invoke-RunnerTask($Task, $Agent) {
   }
   if ($timeoutSec -le 0) { $timeoutSec = 1800 }
   $envVars = @{ TASKPILOT_TASK_ID = $id; TASKPILOT_ROOT = $Root; TASKPILOT_AGENT = $agentId }
-  $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argList -WorkingDirectory $Root -TimeoutSeconds $timeoutSec -Environment $envVars
+  $cancelFile = Join-Path (Join-Path (Join-Path $Root "System") "state") ("cancel-" + $id + ".txt")
+  if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
+  $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argList -WorkingDirectory $Root -TimeoutSeconds $timeoutSec -Environment $envVars -CancelFile $cancelFile
+  if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
   $logDir = Join-Path (Join-Path (Join-Path $Root "System") "logs") "runs"
   if (-not (Test-Path -LiteralPath $logDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $logDir) }
   $logRel = "System/logs/runs/" + $id + "-" + $stamp + ".log"
-  $logText = "Task: $id`nAgent: $agentName`nModel: $model`nExecutable: $exe`nStarted: " + (Get-RunnerNowText) + "`nExitCode: " + $res.ExitCode + "`nTimedOut: " + $res.TimedOut + "`n`n--- PROMPT ---`n$prompt`n`n--- STDOUT ---`n" + $res.StdOut + "`n--- STDERR ---`n" + $res.StdErr + "`n"
+  $logText = "Task: $id`nAgent: $agentName`nModel: $model`nExecutable: $exe`nStarted: " + (Get-RunnerNowText) + "`nExitCode: " + $res.ExitCode + "`nTimedOut: " + $res.TimedOut + "`nCanceled: " + $res.Canceled + "`n`n--- PROMPT ---`n$prompt`n`n--- STDOUT ---`n" + $res.StdOut + "`n--- STDERR ---`n" + $res.StdErr + "`n"
   Write-TaskPilotUtf8 (Join-Path $Root $logRel) $logText
-  $success = (-not $res.TimedOut) -and ($res.ExitCode -eq 0)
+  $success = (-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0)
   $review = ConvertTo-TaskPilotBool (Get-TaskPilotProp $Task 'requiresReview' $false)
-  $newState = if ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } else { 'BLOCKED' }
+  $newState = if ($res.Canceled) { 'REOPEN' } elseif ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } else { 'BLOCKED' }
   $missing = ''
   $lastMsg = ''
-  if ($success) {
+  if ($res.Canceled) {
+    $lastMsg = 'Agent ' + $agentName + ' cancelled by user - log ' + $logRel
+  } elseif ($success) {
     $lastMsg = 'Agent ' + $agentName + ' finished' + $(if ($review) { ' (waiting review)' } else { '' }) + ' - log ' + $logRel
   } elseif ($res.TimedOut) {
     $lastMsg = 'Agent ' + $agentName + ' timed out after ' + $timeoutSec + 's'
@@ -319,6 +324,12 @@ if (-not $locked) {
 }
 try {
   $onePass = {
+    $pausedFile = Join-Path (Join-Path (Join-Path $Root "System") "state") "runner-paused.txt"
+    if (Test-Path -LiteralPath $pausedFile -PathType Leaf) {
+      Write-Output "TaskPilot-Runner: paused by user"
+      Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); state = 'HOLD'; holdReason = 'paused by user' })
+      return
+    }
     if ($TaskId) {
       $board = Read-TaskPilotBoard $Root
       $t = Find-TaskPilotTask $board.Data $TaskId

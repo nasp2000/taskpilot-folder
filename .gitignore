@@ -18,6 +18,8 @@ System/state/last-*.txt
 System/state/*.lock
 System/state/update-state.json
 System/state/runner-state.json
+System/state/runner-paused.txt
+System/state/cancel-*.txt
 System/state/agent-models.json
 
 # Generated per-folder skills/learning state

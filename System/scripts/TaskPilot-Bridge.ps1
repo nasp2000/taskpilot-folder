@@ -298,7 +298,7 @@ function Handle-Request($Stream, $Req) {
     if (Test-Path -LiteralPath $stPath -PathType Leaf) {
       try { $st = (Read-TaskPilotUtf8 $stPath | ConvertFrom-Json) } catch { $st = $null }
     }
-    Send-Json $Stream 200 @{ ok = $true; state = $st }
+    Send-Json $Stream 200 @{ ok = $true; state = $st; paused = (Test-Path -LiteralPath (Join-Path $Root 'System/state/runner-paused.txt') -PathType Leaf) }
     return
   }
   if ($path -eq "/api/agent-run") {
@@ -325,6 +325,30 @@ function Handle-Request($Stream, $Req) {
     try {
       $ur = Invoke-TaskPilotSelfUpdate $Root $dry
       Send-Json $Stream 200 @{ ok = ($ur.ExitCode -eq 0 -and -not $ur.TimedOut); exitCode = $ur.ExitCode; timedOut = $ur.TimedOut; output = $ur.StdOut; error = $ur.StdErr; state = (Get-TaskPilotUpdateState $Root) }
+    } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/agent-pause") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $paused = $false
+    try { if ($body) { $po = $body | ConvertFrom-Json; if ($null -ne $po -and $po.PSObject.Properties.Name -contains "paused") { $paused = [bool]$po.paused } } } catch { $paused = $false }
+    $pf = Join-Path $Root "System/state/runner-paused.txt"
+    try {
+      if ($paused) { [System.IO.File]::WriteAllText($pf, ("paused at " + (Get-Date).ToString("yyyy-MM-dd HH:mm")), (New-Object System.Text.UTF8Encoding($false))) }
+      elseif (Test-Path -LiteralPath $pf) { Remove-Item -LiteralPath $pf -Force }
+      Send-Json $Stream 200 @{ ok = $true; paused = $paused }
+    } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/agent-cancel") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $tid = ""
+    try { if ($body) { $co = $body | ConvertFrom-Json; if ($null -ne $co -and $co.PSObject.Properties.Name -contains "taskId") { $tid = [string]$co.taskId } } } catch { }
+    if ($tid -notmatch '^T[0-9]+$') { Send-Json $Stream 400 @{ ok = $false; error = "taskId must be T<n>" }; return }
+    try {
+      $cf = Join-Path $Root ("System/state/cancel-" + $tid + ".txt")
+      [System.IO.File]::WriteAllText($cf, (Get-Date).ToString("yyyy-MM-dd HH:mm"), (New-Object System.Text.UTF8Encoding($false)))
+      Send-Json $Stream 200 @{ ok = $true; taskId = $tid }
     } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
