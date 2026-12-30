@@ -7,7 +7,7 @@ Portable, no-admin task folder for **Microsoft 365 Copilot** (or any MCP-capable
 ## Features
 
 - **Board `index.html`**: tasks, folders, templates, checkpoints, settings, snapshots; works closed; optional bridge + LAN web page.
-- **Workflow**: `Work/<folder>/` → `Done/<folder>/`; `System/state/work-ledger.json` tracks processed files; Copilot never edits `Work/`; drop-ins after 15-min settle; `Example/` → `System/instructions/<folder>/`.
+- **Workflow**: `Work/<folder>/` → `Done/<folder>/` (starter examples `Excel`/`Search`; add your own folders as needed); `System/state/work-ledger.json` tracks processed files; Copilot never edits `Work/`; drop-ins after 15-min settle; `Example/` → `System/instructions/<folder>/`.
 - **Automation**: Windows `TaskPilot.vbs` bridge + Task Scheduler watcher/keep-awake/auto-paste; Linux/RPi `pwsh` 7 + cron (`TaskPilot.sh`, `Install-TaskPilotScheduler.ps1`); optional Power Automate; web page `:8098` (mandatory HTTP Basic auth).
 - **Docgen/MCP**: `System/scripts/docgen.*` fills Office/text templates from `Example/` + verifies; `TaskPilot-Mcp.ps1` (`taskpilot_list/get/add/claim/update/complete/block/approve/reject`).
 - **Review/update/tools**: `requiresReview` → `REVIEW` until **Approve → DONE** / **Reject**; `T<n>.handover.md`; daily [`Update-TaskPilot.ps1`](System/automations/SELF_UPDATE.md) (`nasp2000/taskpilot-folder`; backups `System/Archive/update-backups/`; `-DryRun`); optional tools FreePlots/SolidCraft/Blender via `tools` → `System/Software/` (SHA-256 + `mcp.json`).

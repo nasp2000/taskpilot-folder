@@ -13,6 +13,8 @@ Root: **only `index.html`, `Work/`, `Done/`, `System/`**; `System/` internal; ru
 
 ## Work → Done
 
+Starter examples: `Work/Excel/` and `Work/Search/` (each with `Example/`). Add your own `Work/<folder>/` folders as needed; `Done/` mirrors them.
+
 - **Drop-in:** `Work/<folder>/` files (+ optional `request.txt`/`.txt`/`.md`; `request.*` not copied to `Done/`; ignore `~$*`, `.tmp`, dotfiles) detected after **15 min** (resets on change) → task, `Example/`, `Done/<folder>/` same subfolders. Teams titles `<Name> — <short title>`. Up to 6 images in **New request / Rewrite** (`images` data URLs) or `Work/<folder>/`.
 - **Folder skills:** empty folder = `Work/` root; empty folders not copied until file finishes. `Example/` read-only; skill `instructions.md` + `learning.json` (sha256/size/modified). **Learn first:** add/change/remove → Copilot views every example, rewrites skill (latest wins), updates `learning.json` **before** work in that folder; other folders untouched; content hash ignores old timestamps; empty placeholders do nothing; ambiguity = `BLOCKED` exact question.
 - **Checkpoint/resume:** run ends with `checkpoint` (`Done / In progress / Next step / Open questions`) + `attempts`, `failures`, `claimedAt`; next call for `IN_PROGRESS` + checkpoint resumes "Next step" (no restart/failure). Transient → `failures` + backoff 5 then 15 min, max 3 → `BLOCKED`; permanent → `BLOCKED` + exact question in `missing`.

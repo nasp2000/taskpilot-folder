@@ -5,7 +5,7 @@
 ## Tenant / folder
 - [ ] `TaskPilot` in owner's OneDrive (work account), one owner/copy
 - [ ] Only owner edits; requesters use Teams channel (no OneDrive) or clean copy (`System/CLONE.md`)
-- [ ] `Work/<folder>/` + `Example/` ready (`Excel`, `PowerPoint`, `SWs`, `Search`, `Travel`, …)
+- [ ] Starter examples ready (`Work/Excel/`, `Work/Search/` + `Example/`); add your own `Work/<folder>/` folders as needed
 - [ ] `System/state/work-ledger.json` + `maintenance-state.json` present
 
 ## Page (`index.html`)

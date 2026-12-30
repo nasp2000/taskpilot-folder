@@ -5,7 +5,7 @@ Each copy is **independent**: one owner, OneDrive, Copilot, own `index.html`, `W
 ## Clean master checklist
 
 - [ ] `index.html`: `tasks: []`, `nextId: 1`, default `settings` (schedule, everyMinutes 30, parallelism 1, staleMinutes 60, notifyTeams true, maintenance default), templates block (`System/scripts/sync_templates.ps1` applied).
-- [ ] `Work/`: only empty folders + `Example/` starters; no live files, `request.txt`, company examples.
+- [ ] `Work/`: only starter example folders (`Excel`, `Search`, each with `Example/`); no live files, `request.txt`, company examples. Users add their own `Work/<folder>/` folders later.
 - [ ] `Done/` empty folders; `System/Temp/` empty.
 - [ ] `System/Archive/`: no `T*.json`, `index-snapshots/*.html`, `state-snapshots/*.json`; keep README.
 - [ ] `System/state/work-ledger.json`: `{"schema":"taskpilot.work-ledger.v1","updated":"...","files":{}}`.
