@@ -144,7 +144,7 @@ function Get-CrontabLines {
   $ErrorActionPreference = 'Continue'
   try { $out = @(& $cmd.Source -l 2>$null) } finally { $ErrorActionPreference = $old }
   if ($LASTEXITCODE -ne 0) { return @() }
-  return @($out | ForEach-Object { [string]$_ })
+  return @($out | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
 }
 
 function Set-CrontabLines([string[]]$Lines) {
@@ -652,10 +652,11 @@ function Remove-ToolsUpdateSchedule {
     $ErrorActionPreference = $oldPref
     return ($code -eq 0)
   }
-  $lines = @(Get-CrontabLines)
-  if ($null -eq $lines) { return $false }
+  $lines = @(Get-CrontabLines | Where-Object { $null -ne $_ })
+  if ($lines.Count -eq 0) { return $false }
+  $hits = @($lines | Where-Object { $_.Contains('# taskpilot:TaskPilot-Tools-Update') })
+  if ($hits.Count -eq 0) { return $false }
   $kept = @($lines | Where-Object { -not $_.Contains('# taskpilot:TaskPilot-Tools-Update') })
-  if ($kept.Count -eq $lines.Count) { return $false }
   Set-CrontabLines $kept
   return $true
 }
@@ -764,10 +765,11 @@ function Remove-SelfUpdateSchedule {
     $ErrorActionPreference = $oldPref
     return ($code -eq 0)
   }
-  $lines = @(Get-CrontabLines)
-  if ($null -eq $lines) { return $false }
+  $lines = @(Get-CrontabLines | Where-Object { $null -ne $_ })
+  if ($lines.Count -eq 0) { return $false }
+  $hits = @($lines | Where-Object { $_.Contains('# taskpilot:TaskPilot-Update') })
+  if ($hits.Count -eq 0) { return $false }
   $kept = @($lines | Where-Object { -not $_.Contains('# taskpilot:TaskPilot-Update') })
-  if ($kept.Count -eq $lines.Count) { return $false }
   Set-CrontabLines $kept
   return $true
 }

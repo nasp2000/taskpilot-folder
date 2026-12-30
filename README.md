@@ -28,6 +28,10 @@ Windows PowerShell 5.1 + .NET; Copilot Edge/Chrome; Office only for COM renderin
 - Local bridge binds `127.0.0.1`; state changes need `X-TaskPilot: 1`. Web server binds `0.0.0.0:8098` only with username/password; **all routes require HTTP Basic auth**; plaintext never stored; trusted LAN only (no TLS).
 - No secrets in tasks, skills, logs or `index.html`; use OS credential store/env. After moving/copying rerun tool helper / scheduler installer to refresh paths in `mcp.json`, cron, systemd or Task Scheduler; see [`System/PORTABILITY.md`](System/PORTABILITY.md).
 
+## Tests
+
+Native PowerShell tests (no Node/Python/browser; Windows PowerShell 5.1 + pwsh 7): `pwsh -NoProfile -File System/tests/Test-TaskPilot.ps1` or `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\tests\Test-TaskPilot.ps1` — see [`System/tests/README.md`](System/tests/README.md).
+
 ## License
 
 MIT — see [`LICENSE`](LICENSE). Issues/PRs welcome once public; no company/client data, credentials or personal paths.

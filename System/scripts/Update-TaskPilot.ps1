@@ -59,7 +59,7 @@ function Test-IsUpdateRel([string]$Rel) {
   if ($r -eq 'index.html' -or $r -eq 'README.md' -or $r -eq 'LICENSE' -or $r -eq '.gitignore' -or $r -eq '.gitattributes') { return $true }
   if ($r -eq 'System/task_templates.json' -or $r -eq 'System/task_templates.md' -or $r -eq 'System/agents.json') { return $true }
   if ($r -match '^System/(AGENT|CLONE|DOCGEN|PILOT|PORTABILITY|README|SETUP|plan_3_weeks|prompts|prompt_start)\.md$') { return $true }
-  if ($r -match '^System/(scripts|automations|Skills|pilot)/') { return $true }
+  if ($r -match '^System/(scripts|automations|Skills|pilot|tests)/') { return $true }
   return $false
 }
 function Get-UpdateStatePath { return (Join-Path (Join-Path (Join-Path $Root "System") "state") "update-state.json") }
