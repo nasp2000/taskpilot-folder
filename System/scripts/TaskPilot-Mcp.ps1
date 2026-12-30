@@ -295,6 +295,7 @@ function Get-TaskPilotToolDefinitions {
           requiresReview = [ordered]@{ type = 'boolean'; description = $reviewNote }
           agent = [ordered]@{ type = 'string'; description = 'Execution agent id from System/agents.json (default copilot).' }
           model = [ordered]@{ type = 'string'; description = 'Optional model for CLI agents (e.g. OpenCode provider/model).' }
+          session = [ordered]@{ type = 'string'; description = 'Optional CLI agent session id (e.g. OpenCode ses_...).' }
         }
         required = @('title')
       }

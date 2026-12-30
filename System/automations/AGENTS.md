@@ -40,7 +40,11 @@ On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Window
    (`enabled`, `start`/`end` `HH:mm`, `weekdays` `Mon..Sun`, `skipDuringPeak`, `blockedModelPatterns` wildcard model
    patterns). Held tasks stay `NEW`/`REOPEN`; runner state becomes `HOLD` with `holdReason` (shown in the Agents panel);
    explicit `-TaskId` also respects policy.
-7. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
+7. Native Tarefas import: `System/scripts/Import-Tarefas.ps1 -TarefasDir <dir> -Root <root> [-DryRun] [-IncludeClosed] [-Force]`
+   parses `entrada.md` tasks, `estado.md` session fallbacks and `modelos/opencode_llms.md` selected models into native
+   TaskPilot tasks (`agent=opencode`, `model`, `session`, folder `Imported`) and `agents.json` `recommendedModels` (free
+   then Go order); native PS only, idempotent (`Imported from Tarefas T<n>` marker), no Tarefas files/code at runtime.
+8. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
    `TASKPILOT_OPENCODE_COMMAND`). The command is executed directly with arguments (no shell), `TASKPILOT_TASK_ID`,
    `TASKPILOT_ROOT`, `TASKPILOT_AGENT` are set; working directory is the TaskPilot root.
 

@@ -121,6 +121,8 @@ function Get-RunnerPrompt($Task, $Agent) {
   $lines += "Folder: $folder"
   if ($tools) { $lines += "Declared tools: $tools" }
   if ($model) { $lines += "Model: $model" }
+  $sess = [string](Get-TaskPilotProp $Task 'session' '')
+  if ($sess) { $lines += "Session: $sess" }
   $lines += "Request:"
   $lines += $(if ($request.Trim()) { $request.Trim() } else { '(see Work/' + $folder + '/request.txt or drop-in files)' })
   if ($criteria.Trim()) { $lines += ""; $lines += "Acceptance criteria:"; $lines += $criteria.Trim() }
@@ -211,6 +213,10 @@ function Invoke-RunnerTask($Task, $Agent) {
   if ($model) {
     foreach ($a in @(Get-TaskPilotProp $Agent 'modelArgs' @())) { $argList += ([string]$a).Replace('{model}', $model) }
   }
+  $session = [string](Get-TaskPilotProp $Task 'session' '')
+  if ($session) {
+    foreach ($a in @(Get-TaskPilotProp $Agent 'sessionArgs' @())) { $argList += ([string]$a).Replace('{session}', $session) }
+  }
   $titleText = "TaskPilot $id - " + [string](Get-TaskPilotProp $Task 'title' '')
   foreach ($a in @(Get-TaskPilotProp $Agent 'titleArgs' @())) { $argList += ([string]$a).Replace('{title}', $titleText) }
   $argList += $prompt
@@ -222,7 +228,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   $script:RunnerRunsToday = [int]$script:RunnerRunsToday + 1
   $started = Get-Date
   $stamp = Get-RunnerStamp
-  Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = 'RUNNING'; model = $model; startedAt = (Get-RunnerNowText) })
+  Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = 'RUNNING'; model = $model; session = $session; startedAt = (Get-RunnerNowText) })
   $timeoutSec = $TimeoutSeconds
   if ($timeoutSec -le 0) {
     try { $timeoutSec = [int](Get-TaskPilotProp $Agent 'timeoutMinutes' 30) * 60 } catch { $timeoutSec = 1800 }

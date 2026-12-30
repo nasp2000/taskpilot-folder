@@ -452,6 +452,8 @@
         <label for="f-model">Model <span class="hint">(CLI agent; empty = default, recommended first)</span></label>
         <input id="f-model" name="model" type="text" list="model-list" placeholder="auto / choose or type provider/model">
         <datalist id="model-list"></datalist>
+        <label for="f-session">Session <span class="hint">(optional; empty = new/default CLI session)</span></label>
+        <input id="f-session" name="session" type="text" maxlength="200" placeholder="e.g. ses_...">
       </div>
       <span class="hint">Agents come from <code>System/agents.json</code>; only those available on this host are listed. Add more entries there to extend.</span>
     </div>
@@ -1353,7 +1355,11 @@
         "models"
       ],
       "timeoutMinutes": 30,
-      "recommendedModels": []
+      "recommendedModels": [],
+      "sessionArgs": [
+        "--session",
+        "{session}"
+      ]
     }
   ]
 }
@@ -1693,7 +1699,8 @@
       updatedAt: str(t.updatedAt),
       requiresReview: t.requiresReview === true,
       agent: str(t.agent) || 'copilot',
-      model: str(t.model)
+      model: str(t.model),
+      session: str(t.session)
     };
   }
   function findTask(id) {
@@ -1791,6 +1798,7 @@
     if (t.requiresReview) chips.push('<span class="chip">Approval required</span>');
     if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip">Agent: ' + esc(agentName(t.agent)) + '</span>');
     if (t.model && t.agent !== 'copilot') chips.push('<span class="chip">Model: ' + esc(t.model) + '</span>');
+    if (t.session && t.agent !== 'copilot') chips.push('<span class="chip">Session: ' + esc(t.session) + '</span>');
     chips.push('<span class="chip prio-' + esc(t.priority.toLowerCase()) + '">Priority: ' + esc(t.priority) + '</span>');
     chips.push('<span class="chip path">' + esc(pathLabel) + '</span>');
     if (t.notBefore) chips.push('<span class="chip start">Starts from ' + esc(t.notBefore) + '</span>');
@@ -2081,6 +2089,7 @@
     var wantAgent = editing ? (task.agent || 'copilot') : ((DATA.settings.automation && DATA.settings.automation.defaultAgent) || 'copilot');
     if (showAgent) populateAgentSelect($('#f-agent'), wantAgent, true);
     $('#f-model').value = editing ? (task.model || '') : '';
+    $('#f-session').value = editing ? (task.session || '') : '';
     syncModelField();
     formImages = editing && Array.isArray(task.images) ? task.images.map(function (im) { return { name: im.name, src: im.src }; }) : [];
     $('#f-images').value = '';
@@ -2153,6 +2162,7 @@
       requiresReview: $('#f-review').checked,
       agent: chosenAgent,
       model: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model').value.trim() : '',
+      session: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-session').value.trim() : '',
       updatedAt: nowLocal()
     };
     var existing = id ? findTask(id) : null;

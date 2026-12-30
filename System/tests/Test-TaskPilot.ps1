@@ -233,7 +233,7 @@ Write-Output "fake ok"
   Write-TestText $agPath (ConvertTo-Json -InputObject $ag -Depth 10)
   $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
   $runner = Join-Path $r "System/scripts/TaskPilot-Runner.ps1"
-  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Run me","folder":"Excel","request":"Do it","agent":"opencode","model":"provider/model-a"}')
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Run me","folder":"Excel","request":"Do it","agent":"opencode","model":"provider/model-a","session":"ses_test123"}')
   Test-Ok ($res.ExitCode -eq 0) "fake-agent task added"
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-DryRun")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "would run T1 with OpenCode \(model provider/model-a\)") "runner dry-run reports task"
@@ -244,7 +244,7 @@ Write-Output "fake ok"
   Test-Ok ($task.state -eq "DONE" -and $task.output -eq "Excel/T1_out.txt" -and $task.attempts -eq 1) "runner updates state/output/attempts"
   Test-Ok (Test-Path -LiteralPath (Join-Path $r "Done/Excel/T1.handover.md")) "runner DONE creates handover"
   $argsText = Get-Content -Raw -LiteralPath (Join-Path $r "System/fake-args.txt")
-  Test-Ok ($argsText -match "run --model provider/model-a --title TaskPilot T1 - Run me") "runner passes CLI args without shell"
+  Test-Ok ($argsText -match "run --model provider/model-a --session ses_test123 --title TaskPilot T1 - Run me") "runner passes CLI args without shell (model/session/title)"
   $logDir = Join-Path $r "System/logs/runs"
   Test-Ok ((Test-Path -LiteralPath $logDir) -and @(Get-ChildItem -LiteralPath $logDir -Filter "*.log").Count -ge 1) "runner writes per-task log"
   $res = Invoke-TestScript $runner @("-Root", $r, "-ListModels", "-AgentId", "opencode")
@@ -265,6 +265,72 @@ Write-Output "fake ok"
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
   $blk = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T4" })[0]
   Test-Ok ($blk.missing -match "timed out") "timeout reason recorded in missing"
+}
+
+Test-Run "Native Tarefas importer (tasks, sessions, models, idempotency)" {
+  $r = New-TempRoot
+  $tf = Join-Path $r "fake-tarefas"
+  [void](New-Item -ItemType Directory -Force -Path (Join-Path $tf "modelos"))
+  $entrada = @"
+### T2 - [NOVO] Alpha task
+Do the alpha work.
+
+**Sessao:** ``ses_alpha``
+**Prioridade:** Alta
+**Etiqueta:** Node32-HUB
+**Modelo free:** big-pickle
+
+### T5 - [BLOQUEADO] Blocked task
+Need access first.
+
+**Falta / proximo passo:** Provide access
+
+### T9 - [REABRIR] [FEITO] Reopen task
+Continue from previous run.
+
+### T7 - [FEITO] Closed task
+Already done.
+"@
+  Write-TestText (Join-Path $tf "entrada.md") $entrada
+  Write-TestText (Join-Path $tf "estado.md") "T9: ses_fallback`n"
+  $modelsMd = @"
+## Go - paid models
+| Sel | # | Modelo | ID | Incluidos | Entrada | Saida | Uso |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | Model Go | hy4-flash | 100 | 0.07 | 0.28 | 73 |
+
+## Free - free models
+| Sel | # | Modelo | ID | Fonte | Uso | tok | Nota |
+|---|---|---|---|---|---|---|---|
+| 2 | 1 | Gemini | gemini-3.8-flash | google | 1 | 1 | x |
+| 1 | 2 | Big Pickle | big-pickle | zen | 1 | 1 | x |
+"@
+  Write-TestText (Join-Path $tf "modelos/opencode_llms.md") $modelsMd
+  $imp = Join-Path $r "System/scripts/Import-Tarefas.ps1"
+  $before = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $res = Invoke-TestScript $imp @("-TarefasDir", $tf, "-Root", $r, "-DryRun")
+  $after = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "would import: 3 task\(s\): T2, T5, T9" -and $res.StdOut -match "skipped closed: 1" -and $res.StdOut -match "recommended models parsed: 3") "importer dry-run previews open tasks/models"
+  Test-Ok ($before -eq $after) "importer dry-run writes nothing"
+  $res = Invoke-TestScript $imp @("-TarefasDir", $tf, "-Root", $r)
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "imported: 3 task\(s\)") "importer writes three Tarefas tasks natively"
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $tasks = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
+  $t2 = @($tasks | Where-Object { $_.id -eq "T2" })[0]
+  $t5 = @($tasks | Where-Object { $_.id -eq "T5" })[0]
+  $t9 = @($tasks | Where-Object { $_.id -eq "T9" })[0]
+  Test-Ok ($tasks.Count -eq 3 -and $null -eq @($tasks | Where-Object { $_.id -eq "T7" })[0]) "closed Tarefas task skipped by default"
+  Test-Ok ($t2.state -eq "NEW" -and $t2.priority -eq "High" -and $t2.agent -eq "opencode" -and $t2.model -eq "opencode/big-pickle" -and $t2.session -eq "ses_alpha" -and $t2.folder -eq "Imported" -and $t2.notes -like "*Imported from Tarefas T2*") "T2 fields mapped (state/priority/agent/model/session/folder/notes)"
+  Test-Ok ($t5.state -eq "BLOCKED" -and $t5.missing -eq "Provide access") "blocked Tarefas task mapped to BLOCKED + missing"
+  Test-Ok ($t9.state -eq "REOPEN" -and $t9.session -eq "ses_fallback") "reopened task mapped to REOPEN and session from estado.md fallback"
+  $agNow = Get-Content -Raw -LiteralPath (Join-Path $r "System/agents.json") | ConvertFrom-Json
+  $oc = @($agNow.agents | Where-Object { $_.id -eq "opencode" })[0]
+  Test-Ok ((@($oc.recommendedModels) -join ",") -eq "opencode/big-pickle,google/gemini-3.8-flash,opencode-go/hy4-flash") "Tarefas selected model table imported as recommendedModels (free then Go)"
+  Test-Ok ($html.Contains("opencode/big-pickle")) "index agents block refreshed after model import"
+  $res = Invoke-TestScript $imp @("-TarefasDir", $tf, "-Root", $r)
+  $html2 = Get-Content -Raw -LiteralPath (Join-Path $r "index.html")
+  $tasks2 = @(([regex]::Match($html2, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "imported: 0 task\(s\)" -and $res.StdOut -match "skipped duplicates: 3" -and $tasks2.Count -eq 3) "importer rerun is idempotent"
 }
 
 Test-Run "Runner policy (daily limit and peak hold)" {

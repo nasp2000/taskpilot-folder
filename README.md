@@ -11,6 +11,7 @@ Portable, no-admin task folder for **Microsoft 365 Copilot** (or any MCP-capable
 - **Automation**: Windows `TaskPilot.vbs` bridge + Task Scheduler watcher/keep-awake/auto-paste; Linux/RPi `pwsh` 7 + cron (`TaskPilot.sh`, `Install-TaskPilotScheduler.ps1`); optional Power Automate; web page `:8098` (mandatory HTTP Basic auth).
 - **Docgen/MCP**: `System/scripts/docgen.*` fills Office/text templates from `Example/` + verifies; `TaskPilot-Mcp.ps1` (`taskpilot_list/get/add/claim/update/complete/block/approve/reject`).
 - **Optional execution agents**: enable **agent selection** in settings to choose Copilot (Windows) or OpenCode (Windows/Linux) per task; registry in `System/agents.json` (extend with more CLI agents), runner `TaskPilot-Runner.ps1` writes logs/board states/handover. See [`System/automations/AGENTS.md`](System/automations/AGENTS.md).
+- **Native migration**: `System/scripts/Import-Tarefas.ps1` imports Tarefas `entrada.md` tasks, session links and selected model table into TaskPilot tasks/agents (PowerShell only, `-DryRun`, idempotent).
 - **Review/update/tools**: `requiresReview` → `REVIEW` until **Approve → DONE** / **Reject**; `T<n>.handover.md`; daily [`Update-TaskPilot.ps1`](System/automations/SELF_UPDATE.md) (`nasp2000/taskpilot-folder`; backups `System/Archive/update-backups/`; `-DryRun`); optional tools FreePlots/SolidCraft/Blender via `tools` → `System/Software/` (SHA-256 + `mcp.json`).
 
 ## Quick start

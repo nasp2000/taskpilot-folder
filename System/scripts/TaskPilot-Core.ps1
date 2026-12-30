@@ -140,6 +140,7 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   elseif ($RootPath) { $review = Get-TaskPilotTemplateReviewDefault $RootPath $template }
   $agent = if ($Props.ContainsKey('agent') -and -not [string]::IsNullOrWhiteSpace([string]$Props['agent'])) { ([string]$Props['agent']).Trim() } else { 'copilot' }
   $model = if ($Props.ContainsKey('model') -and $Props['model']) { ([string]$Props['model']).Trim() } else { '' }
+  $session = if ($Props.ContainsKey('session') -and $Props['session']) { ([string]$Props['session']).Trim() } else { '' }
   $id = Get-TaskPilotNextId $Data
   $task = [pscustomobject]([ordered]@{
     id = $id
@@ -174,6 +175,7 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
     requiresReview = $review
     agent = $agent
     model = $model
+    session = $session
   })
   $list = New-Object System.Collections.ArrayList
   foreach ($t in @(Get-TaskPilotTasks $Data)) { [void]$list.Add($t) }
@@ -182,7 +184,7 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   return $task
 }
 function Get-TaskPilotSummary($Task) {
-  $keys = @('id','title','template','state','type','folder','tools','requester','priority','notBefore','request','criteria','reopenNote','output','lastProgress','missing','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','createdAt','updatedAt','requiresReview','agent','model')
+  $keys = @('id','title','template','state','type','folder','tools','requester','priority','notBefore','request','criteria','reopenNote','output','lastProgress','missing','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','createdAt','updatedAt','requiresReview','agent','model','session')
   $o = [ordered]@{}
   foreach ($k in $keys) { $o[$k] = Get-TaskPilotProp $Task $k $null }
   return $o
