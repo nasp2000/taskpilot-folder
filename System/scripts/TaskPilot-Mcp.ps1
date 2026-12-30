@@ -391,23 +391,25 @@ function New-TaskPilotToolResult($Value, [bool]$IsError = $false) {
 }
 
 function Invoke-TaskPilotMcpServer {
-  try {
-    [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
-    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-  } catch { }
+  $utf8 = New-Object System.Text.UTF8Encoding($false)
+  $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8, $true)
+  $stdout = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
+  $stdout.AutoFlush = $true
   $tools = Get-TaskPilotToolDefinitions
   $instructions = "TaskPilot board tools. Use taskpilot_claim before starting a NEW/REOPEN task, update checkpoint/lastProgress while working, and finish with taskpilot_complete (which moves to REVIEW instead of DONE when requiresReview=true). Use taskpilot_block when the user must provide something. Read System/AGENT.md for the full task rules."
   while ($true) {
-    $line = [Console]::In.ReadLine()
+    $line = $stdin.ReadLine()
     if ($null -eq $line) { break }
     if ($line.Length -gt 0 -and $line[0] -eq [char]0xFEFF) { $line = $line.Substring(1) }
+    $brace = $line.IndexOfAny([char[]]@('{', '['))
+    if ($brace -gt 0) { $line = $line.Substring($brace) }
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $req = $null
     try { $req = $line | ConvertFrom-Json }
     catch {
       $errResp = [ordered]@{ jsonrpc = '2.0'; id = $null; error = [ordered]@{ code = -32700; message = 'Parse error' } }
-      [Console]::Out.WriteLine((ConvertTo-Json -InputObject $errResp -Depth 10 -Compress))
-      [Console]::Out.Flush()
+      $stdout.WriteLine((ConvertTo-Json -InputObject $errResp -Depth 10 -Compress))
+      $stdout.Flush()
       continue
     }
     if ($null -eq $req) { continue }
@@ -461,8 +463,8 @@ function Invoke-TaskPilotMcpServer {
       $resp = [ordered]@{ jsonrpc = '2.0'; id = $reqId; error = [ordered]@{ code = -32603; message = $_.Exception.Message } }
     }
     if ($null -ne $resp) {
-      [Console]::Out.WriteLine((ConvertTo-Json -InputObject $resp -Depth 30 -Compress))
-      [Console]::Out.Flush()
+      $stdout.WriteLine((ConvertTo-Json -InputObject $resp -Depth 30 -Compress))
+      $stdout.Flush()
     }
   }
 }
