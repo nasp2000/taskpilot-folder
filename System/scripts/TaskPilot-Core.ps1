@@ -851,3 +851,19 @@ function Restore-TaskPilotBackup([string]$Root, [string]$Name) {
   }
   return [ordered]@{ ok = $true; restored = $Name; safetyBackup = $safety.name }
 }
+
+function Add-TaskPilotIntakeTask([string]$Root, $InputProps) {
+  if ($null -eq $InputProps) { throw "missing intake body" }
+  $props = @{}
+  foreach ($k in @("title","request","folder","requester","priority","agent","model","session","notBefore","template","criteria")) {
+    if ($InputProps.PSObject.Properties.Name -contains $k) { $props[$k] = [string]$InputProps.$k }
+  }
+  if ($InputProps.PSObject.Properties.Name -contains "requiresReview") { $props["requiresReview"] = [bool]$InputProps.requiresReview }
+  if (-not $props.ContainsKey("title") -or [string]::IsNullOrWhiteSpace($props["title"])) { throw "title is required" }
+  if (-not $props.ContainsKey("request")) { $props["request"] = $props["title"] }
+  if (-not $props.ContainsKey("agent") -or [string]::IsNullOrWhiteSpace($props["agent"])) { $props["agent"] = "opencode" }
+  if (-not $props.ContainsKey("folder")) { $props["folder"] = "" }
+  $mut = { param($data, $ctx) return (New-TaskPilotTask $data $ctx $Root) }
+  $tx = Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $mut -Context $props
+  return [ordered]@{ ok = $true; task = (Get-TaskPilotSummary $tx.Result); snapshot = $tx.Snapshot }
+}
