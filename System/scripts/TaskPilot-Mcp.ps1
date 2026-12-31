@@ -20,7 +20,9 @@ param(
   [switch]$Mcp,
   [string]$Command = "",
   [string]$Id = "",
-  [string]$Json = ""
+  [string]$Json = "",
+  [switch]$Config,
+  [string]$ConfigFormat = "mcpServers"
 )
 $ErrorActionPreference = "Stop"
 try {
@@ -512,6 +514,29 @@ function Invoke-TaskPilotMcpServer {
       $stdout.Flush()
     }
   }
+}
+
+if ($Config) {
+  $isWin = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+  $mcpScript = Join-Path $PSScriptRoot "TaskPilot-Mcp.ps1"
+  if ($isWin) { $exe = 'powershell.exe'; $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $mcpScript, '-Root', $Root, '-Mcp') }
+  else {
+    $exe = 'pwsh'
+    $cand = Join-Path $HOME '.local/share/taskpilot-pwsh/pwsh'
+    if (Test-Path -LiteralPath $cand -PathType Leaf) { $exe = $cand }
+    elseif ($env:TASKPILOT_PWSH -and (Test-Path -LiteralPath $env:TASKPILOT_PWSH -PathType Leaf)) { $exe = $env:TASKPILOT_PWSH }
+    $argsList = @('-NoProfile', '-File', $mcpScript, '-Root', $Root, '-Mcp')
+  }
+  $fmt = if ($ConfigFormat) { $ConfigFormat.Trim().ToLowerInvariant() } else { 'mcpservers' }
+  if ($fmt -eq 'opencode') {
+    $out = [ordered]@{ mcp = [ordered]@{ taskpilot = [ordered]@{ type = 'local'; command = @($exe) + $argsList; enabled = $true } } }
+  } elseif ($fmt -eq 'vscode') {
+    $out = [ordered]@{ servers = [ordered]@{ taskpilot = [ordered]@{ type = 'stdio'; command = $exe; args = $argsList } } }
+  } else {
+    $out = [ordered]@{ mcpServers = [ordered]@{ taskpilot = [ordered]@{ command = $exe; args = $argsList } } }
+  }
+  Write-Output (ConvertTo-Json -InputObject $out -Depth 8)
+  exit 0
 }
 
 if ($Mcp -or $Command -ieq 'mcp') {
