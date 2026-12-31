@@ -304,7 +304,7 @@
     box-shadow: 0 24px 64px rgba(0, 0, 0, .28); overflow: auto;
   }
   #dlg { width: min(1120px, calc(100% - 32px)); max-height: min(94vh, 960px); }
-  #sched-dlg { width: min(1320px, calc(100% - 32px)); max-height: min(94vh, 960px); }
+  #sched-dlg, #models-dlg { width: min(1320px, calc(100% - 32px)); max-height: min(94vh, 960px); }
   dialog::backdrop { background: rgba(9, 17, 32, .55); }
   dialog[open] { animation: dlg-in .16s ease-out; }
   @keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: none; } }
@@ -3321,7 +3321,41 @@
     var val = (v === undefined || v === null || String(v).trim() === '') ? '—' : String(v);
     return '<div><span class="k">' + esc(k) + ':</span> <span class="v">' + esc(val) + '</span></div>';
   }
-  function stripMd(x) { return String(x || '').replace(/\*\*/g, '').replace(/`/g, '').trim(); }
+  var MODEL_EN = [
+    [/^OpenCode LLMs\b.*$/i, 'OpenCode LLMs — Go + Free'],
+    [/^Hermes Fallback\b.*$/i, 'Hermes Fallback'],
+    [/^Destaques \(Go, hoje\)$/i, 'Highlights (Go, today)'],
+    [/^Destaques \(cadeia\)$/i, 'Highlights (fallback chain)'],
+    [/^Destaques Free\b.*$/i, 'Free highlights (measured, not declared)'],
+    [/^Go\s+—.*$/i, 'Go — best value to use more often per month'],
+    [/^Free\s+— modelos gratuitos.*$/i, 'Free — free models (Go + Zen)'],
+    [/^LLMs FREE ativas\b.*$/i, 'Active FREE LLMs — daily status'],
+    [/^Nous\s+— modelos free.*$/i, 'Nous — free models (catalog)'],
+    [/^Openrouter\s+— modelos free.*$/i, 'OpenRouter — free models (catalog)'],
+    [/^Opencode\s+— modelos free.*$/i, 'OpenCode — free models (catalog)'],
+    [/^Todos os modelos free.*$/i, 'All free models — full status'],
+    [/^⭐ Recomendados.*$/i, 'Recommended — most popular (real usage)'],
+    [/^⚙ Sugestão de configuração.*$/i, 'Suggested configuration — Hermes (default + 11 fallbacks)'],
+    [/^Critério$/i, 'Criteria'], [/^Modelo$/i, 'Model'], [/^Incluídos\/mês$/i, 'Included/month'],
+    [/^Entrada \$\/1M$/i, 'Input $/1M'], [/^Saída \$\/1M$/i, 'Output $/1M'], [/^Uso 30d$/i, 'Usage 30d'],
+    [/^Fonte$/i, 'Source'], [/^Nota$/i, 'Note'], [/^Tempo$/i, 'Time'], [/^Estado$/i, 'Status'],
+    [/^Provider$/i, 'Provider'], [/^No config$/i, 'Config'], [/^Uso \(sessões\)$/i, 'Usage (sessions)'],
+    [/^Mais baratos.*$/i, 'Cheapest (output weighs 3x)'], [/^Duram mais.*$/i, 'Lasts longer (included/month)'],
+    [/^Melhor valor.*$/i, 'Best value (≥30/month, month per $/1M)'], [/^Mais usados.*$/i, 'Most used (30 days)'],
+    [/^Principal.*$/i, 'Primary (Sel 1)'], [/^Fallbacks por ordem$/i, 'Fallbacks in order'], [/^Total de modelos$/i, 'Total models']
+  ];
+  function translateModelText(x) {
+    var t = String(x || '').replace(/\*\*/g, '').replace(/`/g, '').trim();
+    for (var i = 0; i < MODEL_EN.length; i++) { if (MODEL_EN[i][0].test(t)) { t = t.replace(MODEL_EN[i][0], MODEL_EN[i][1]); break; } }
+    t = t.replace(/escolha do Nuno/gi, '').replace(/\bNuno\b/g, 'owner')
+      .replace(/incluídos\/mês/gi, 'included/month').replace(/\/mês/gi, '/month').replace(/\bmês\b/gi, 'month')
+      .replace(/modelos gratuitos/gi, 'free models').replace(/catálogo \(sem sonda\)/gi, 'catalog (not probed)')
+      .replace(/catálogo/gi, 'catalog').replace(/sem sonda/gi, 'not probed').replace(/sessões/gi, 'sessions')
+      .replace(/NÃO ATIVO/gi, 'NOT ACTIVE').replace(/\bgrátis\b/gi, 'free').replace(/\busados\b/gi, 'used')
+      .replace(/\bmodelos\b/gi, 'models').replace(/\bmodelo\b/gi, 'model').replace(/\bmais\b/gi, 'more');
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  function stripMd(x) { return translateModelText(x); }
   function mdRow(line) { return String(line).trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); }); }
   function isMdSep(line) { return /^\|[\s:|-]+\|?$/.test(String(line).trim()); }
   function renderMdReport(raw, editable, file) {
@@ -3347,7 +3381,7 @@
         out.push('<div class="mdl-table-wrap"><table class="mdl-table"><thead><tr>' + head.map(function (h) { return '<th>' + esc(stripMd(h)) + '</th>'; }).join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>');
         continue;
       }
-      if (!ln.startsWith('_') && !ln.startsWith('*')) out.push('<div class="mdl-p">' + esc(stripMd(ln)) + '</div>');
+      if (!ln.startsWith('_') && !ln.startsWith('*') && !ln.startsWith('model') && !ln.startsWith('#') && !ln.startsWith('**')) out.push('<div class="mdl-p">' + esc(stripMd(ln)) + '</div>');
       i++;
     }
     return out.join('');
