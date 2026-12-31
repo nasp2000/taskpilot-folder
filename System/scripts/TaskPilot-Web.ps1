@@ -144,6 +144,7 @@ function Test-WebAuth($Req) {
 }
 
 function Handle-WebRequest($Stream, $Req) {
+  $body = $Req.Body
   $method = $Req.Method
   $path = $Req.Path
   $headers = $Req.Headers
@@ -204,6 +205,30 @@ function Handle-WebRequest($Stream, $Req) {
   if ($path -eq "/api/models") {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try { Send-WebJson $Stream 200 (Get-TaskPilotModelsReport $Root) } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/models/save") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $mo = $body | ConvertFrom-Json
+      $mf = [string]$mo.file
+      Save-TaskPilotModelSelections $Root $mf $mo.selections | Out-Null
+      Send-WebJson $Stream 200 (Get-TaskPilotModelsReport $Root)
+    } catch { Send-WebJson $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/models/refresh") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $started = @(Start-TaskPilotModelRefresh $Root)
+      $msg = if ($started.Count -gt 0) { "Updating (no LLM): " + ($started -join ", ") + " - reload in ~1 min" } else { "Lists refreshed from source (no local generators started)." }
+      Send-WebJson $Stream 200 @{ ok = $true; started = $started; message = $msg }
+    } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/go-usage") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-WebJson $Stream 200 (Get-TaskPilotGoUsage $Root) } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
   if ($path -eq "/api/update/status") {

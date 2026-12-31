@@ -276,18 +276,8 @@ function Get-TaskPilotBriefSimilarity([string]$NewText, [string]$OldText) {
 }
 
 function Update-TaskPilotModelFiles([string]$Root) {
-  $dir = Get-TaskPilotHermesStateDir $Root
-  $srcFile = Join-Path $dir "models-source.txt"
-  if (-not (Test-Path -LiteralPath $srcFile -PathType Leaf)) { return }
-  $src = ""
-  try { $src = (Read-TaskPilotUtf8 $srcFile).Trim() } catch { $src = "" }
-  if (-not $src) { return }
-  $modelDir = Join-Path $src "modelos"
-  if (-not (Test-Path -LiteralPath $modelDir -PathType Container)) { return }
-  foreach ($n in @("opencode_llms.md","hermes_fallback.md","free_llm.md")) {
-    $f = Join-Path $modelDir $n
-    if (Test-Path -LiteralPath $f -PathType Leaf) { Copy-Item -LiteralPath $f -Destination (Join-Path $dir $n) -Force }
-  }
+  # Model lists live in TaskPilot System/state/hermes; no external folder dependency.
+  return
 }
 function Test-TaskPilotHermesInstalled {
   try {
@@ -381,13 +371,102 @@ function Get-TaskPilotModelsReport([string]$Root) {
   $opencodeExe = if ($null -ne $agent) { Find-TaskPilotAgentCommand $Root $agent } else { $null }
   $hermesOn = Test-TaskPilotHermesInstalled
   $available = [bool]($opencodeExe -and $hermesOn)
-  $op = Get-TaskPilotMdModels (Join-Path $dir "opencode_llms.md") "opencode"
-  $hb = Get-TaskPilotMdModels (Join-Path $dir "hermes_fallback.md") "hermes"
-  $fl = Get-TaskPilotMdModels (Join-Path $dir "free_llm.md") "free"
+  $opPath = Join-Path $dir "opencode_llms.md"; $hbPath = Join-Path $dir "hermes_fallback.md"; $flPath = Join-Path $dir "free_llm.md"
+  $op = Get-TaskPilotMdModels $opPath "opencode"
+  $hb = Get-TaskPilotMdModels $hbPath "hermes"
+  $fl = Get-TaskPilotMdModels $flPath "free"
+  $op["raw"] = if (Test-Path -LiteralPath $opPath -PathType Leaf) { Read-TaskPilotUtf8 $opPath } else { "" }
+  $hb["raw"] = if (Test-Path -LiteralPath $hbPath -PathType Leaf) { Read-TaskPilotUtf8 $hbPath } else { "" }
+  $fl["raw"] = if (Test-Path -LiteralPath $flPath -PathType Leaf) { Read-TaskPilotUtf8 $flPath } else { "" }
   return [ordered]@{
     ok = $true; available = $available
     reason = $(if ($available) { "" } elseif (-not $opencodeExe -and -not $hermesOn) { "OpenCode and Hermes not installed on this host" } elseif (-not $opencodeExe) { "OpenCode not installed on this host" } else { "Hermes not installed on this host" })
     opencodeFound = [bool]$opencodeExe; hermesFound = [bool]$hermesOn
     opencode = $op; hermes = $hb; freeLlms = $fl
   }
+}
+
+
+function Update-TaskPilotRecommendedModels([string]$Root) {
+  $table = Get-TaskPilotModelTable $Root
+  $rec = @(); foreach ($m in @($table.Free)) { $rec += [string]$m.Model }; foreach ($m in @($table.Go)) { $rec += [string]$m.Model }
+  $agentsPath = Join-Path $Root "System/agents.json"
+  if (-not (Test-Path -LiteralPath $agentsPath -PathType Leaf)) { return }
+  $ao = Read-TaskPilotUtf8 $agentsPath | ConvertFrom-Json
+  foreach ($a in @($ao.agents)) { if ([string]$a.id -ieq "opencode") { $a | Add-Member -NotePropertyName recommendedModels -NotePropertyValue @($rec) -Force } }
+  [System.IO.File]::WriteAllText($agentsPath, (ConvertTo-Json -InputObject $ao -Depth 12), (New-Object System.Text.UTF8Encoding($false)))
+  $sync = Join-Path $PSScriptRoot "sync_templates.ps1"
+  if (Test-Path -LiteralPath $sync -PathType Leaf) { try { & $sync *> $null } catch { } }
+}
+function Save-TaskPilotModelSelections([string]$Root, [string]$File, $Selections) {
+  if (@("opencode_llms.md","hermes_fallback.md") -notcontains $File) { throw "file must be opencode_llms.md or hermes_fallback.md" }
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $path = Join-Path $dir $File
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw ("model file not found: " + $path) }
+  $map = @{}
+  if ($null -ne $Selections) { foreach ($p in $Selections.PSObject.Properties) { $v = 0; [void][int]::TryParse([string]$p.Value, [ref]$v); $map[([string]$p.Name).ToLowerInvariant()] = $v } }
+  $lines = [System.IO.File]::ReadAllLines($path, [System.Text.Encoding]::UTF8)
+  $out = @(); $inSelTable = $false
+  for ($i = 0; $i -lt $lines.Count; $i++) {
+    $line = $lines[$i]
+    $t = $line.Trim()
+    if ($t.StartsWith("|")) {
+      $cells = @($t.Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+      if ($cells.Count -ge 4 -and $cells[0] -ieq "Sel") { $inSelTable = $true; $out += $line; continue }
+      if ($inSelTable -and $cells.Count -ge 4 -and $cells[0] -match '^(\d+|-)$') {
+        $id = $cells[3].Trim('`').ToLowerInvariant()
+        $sel = if ($map.ContainsKey($id) -and [int]$map[$id] -gt 0) { [string][int]$map[$id] } else { "-" }
+        $secondPipe = $line.IndexOf('|', $line.IndexOf('|') + 1)
+        if ($secondPipe -gt 0) { $out += ("| " + $sel + " " + $line.Substring($secondPipe)); continue }
+      }
+      if (-not ($cells.Count -ge 1 -and $cells[0] -match '^-+$')) { if ($cells[0] -notmatch '^(\d+|-)$' -and $cells[0] -ine 'Sel') { $inSelTable = $false } }
+      $out += $line; continue
+    } else { $inSelTable = $false; $out += $line }
+  }
+  [System.IO.File]::WriteAllText($path, (($out -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+  Update-TaskPilotRecommendedModels $Root
+  return $true
+}
+function Start-TaskPilotModelRefresh([string]$Root) {
+  Update-TaskPilotModelFiles $Root
+  # Native placeholder: lists are read from System/state/hermes; a future native updater can regenerate them.
+  return @()
+}
+
+function Get-TaskPilotGoKeyPath {
+  foreach ($p in @($env:TASKPILOT_GO_KEY_FILE, $env:TAREFAS_GOKEY, $env:TASKPILOT_GO_KEY)) { if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { return $p } }
+  $uhome = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { $HOME }
+  $hh = if ($env:HERMES_HOME) { $env:HERMES_HOME } else { Join-Path $uhome ".hermes" }
+  foreach ($c in @((Join-Path $hh "go_key"), (Join-Path $hh "opencode_go_key"), (Join-Path $hh "config/go_key"))) { if (Test-Path -LiteralPath $c -PathType Leaf) { return $c } }
+  return ""
+}
+function Get-TaskPilotGoUsage([string]$Root) {
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $cache = Join-Path $dir "go_usage.json"
+  $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  $cached = $null
+  if (Test-Path -LiteralPath $cache -PathType Leaf) { try { $cached = Read-TaskPilotUtf8 $cache | ConvertFrom-Json } catch { $cached = $null } }
+  if ($null -ne $cached -and $cached.PSObject.Properties.Name -contains 'at') {
+    try { if (($nowE - [int64]$cached.at) -lt 900 -and $null -ne $cached.monthly) { return (Get-TaskPilotGoUsageResult $cached) } } catch { }
+  }
+  $keyPath = Get-TaskPilotGoKeyPath
+  if (-not $keyPath) { if ($null -ne $cached) { return (Get-TaskPilotGoUsageResult $cached) }; return [ordered]@{ ok = $true; available = $false; reason = "no Go key configured" } }
+  try {
+    $key = (Read-TaskPilotUtf8 $keyPath).Trim()
+    if (-not $key) { throw "empty Go key" }
+    $headers = @{ Authorization = ("Bearer " + $key); "User-Agent" = "TaskPilot" }
+    $resp = Invoke-RestMethod -Uri "https://opencode.ai/zen/go/v1/usage" -Headers $headers -TimeoutSec 8 -Method Get
+    $u = if ($resp.usage) { $resp.usage } else { $resp }
+    $mo = $u.monthly; $ro = $u.rolling; $we = $u.weekly
+    if ($null -eq $mo -or $null -eq $mo.percent) { throw "usage response missing monthly percent" }
+    $data = [ordered]@{ monthly = [double]$mo.percent; resets = [string]$mo.resetsAt; monthly_status = [string]$mo.status; rolling = $(if ($ro) { $ro.percent } else { $null }); rolling_resets = $(if ($ro) { [string]$ro.resetsAt } else { "" }); rolling_status = $(if ($ro) { [string]$ro.status } else { "" }); weekly = $(if ($we) { $we.percent } else { $null }); weekly_status = $(if ($we) { [string]$we.status } else { "" }); at = $nowE }
+    [System.IO.File]::WriteAllText($cache, (ConvertTo-Json -InputObject $data -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+    return (Get-TaskPilotGoUsageResult $data)
+  } catch {
+    if ($null -ne $cached) { return (Get-TaskPilotGoUsageResult $cached) }
+    return [ordered]@{ ok = $true; available = $false; reason = $_.Exception.Message }
+  }
+}
+function Get-TaskPilotGoUsageResult($d) {
+  return [ordered]@{ ok = $true; available = $true; monthly = $d.monthly; resets = $d.resets; monthlyStatus = $d.monthly_status; rolling = $d.rolling; rollingResets = $d.rolling_resets; rollingStatus = $d.rolling_status; weekly = $d.weekly; weeklyStatus = $d.weekly_status; at = $d.at }
 }

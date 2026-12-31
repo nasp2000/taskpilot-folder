@@ -326,6 +326,30 @@ function Handle-Request($Stream, $Req) {
     try { Send-Json $Stream 200 (Get-TaskPilotModelsReport $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/models/save") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $mo = $body | ConvertFrom-Json
+      $mf = [string]$mo.file
+      Save-TaskPilotModelSelections $Root $mf $mo.selections | Out-Null
+      Send-Json $Stream 200 (Get-TaskPilotModelsReport $Root)
+    } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/models/refresh") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $started = @(Start-TaskPilotModelRefresh $Root)
+      $msg = if ($started.Count -gt 0) { "Updating (no LLM): " + ($started -join ", ") + " - reload in ~1 min" } else { "Lists refreshed from source (no local generators started)." }
+      Send-Json $Stream 200 @{ ok = $true; started = $started; message = $msg }
+    } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/go-usage") {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-Json $Stream 200 (Get-TaskPilotGoUsage $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/update/status") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     Send-Json $Stream 200 @{ ok = $true; state = (Get-TaskPilotUpdateState $Root) }

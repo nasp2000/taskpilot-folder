@@ -177,7 +177,6 @@ try {
         $mf = Join-Path (Join-Path $src "modelos") $mn
         if (Test-Path -LiteralPath $mf -PathType Leaf) { Copy-Item -LiteralPath $mf -Destination (Join-Path $dir $mn) -Force }
       }
-      [System.IO.File]::WriteAllText((Join-Path $dir "models-source.txt"), $src, (New-Object System.Text.UTF8Encoding($false)))
       $holSrc = Join-Path $src "feriados_cn.txt"
       if (Test-Path -LiteralPath $holSrc -PathType Leaf) { Copy-Item -LiteralPath $holSrc -Destination (Join-Path $dir "feriados_cn.txt") -Force }
       $table = Get-TaskPilotModelTable $Root

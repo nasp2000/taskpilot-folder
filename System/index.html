@@ -68,6 +68,11 @@
   #btn-schedule { margin-left: auto; }
   #btn-models:not(.hidden) { margin-left: auto; }
   #btn-models:not(.hidden) + #btn-schedule { margin-left: 0; }
+  .go-usage { text-align: center; color: #cfe0ff; font-size: 13px; padding-top: 7px; line-height: 1.45; }
+  .go-usage b { color: #fff; }
+  .go-usage .go-warn { color: #ffd479; font-weight: 600; }
+  .go-usage a { color: #cfe0ff; text-decoration: none; }
+  .go-usage a:hover { color: #fff; text-decoration: underline; }
   .models-wrap { padding: 14px 20px 18px; display: grid; gap: 12px; }
   .models-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .models-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 20px; align-items: start; }
@@ -80,6 +85,15 @@
   .model-lines { margin-top: 8px; display: grid; gap: 4px; font-size: 13px; color: var(--muted); line-height: 1.45; }
   .model-lines .k { color: var(--muted); }
   .model-lines .v { color: var(--ink); }
+  .mdl-table-wrap { overflow-x: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .mdl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .mdl-table th { text-align: left; padding: 5px 7px; background: var(--bg); color: var(--muted); font-weight: 700; white-space: nowrap; }
+  .mdl-table td { padding: 4px 7px; border-top: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
+  .mdl-table tr:nth-child(even) td { background: rgba(127,147,173,.06); }
+  .mdl-sec { margin-top: 10px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+  .mdl-p { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .selin { width: 56px; padding: 3px 5px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); }
+  .mdl-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
   .dirty {
     display: inline-flex; align-items: center; gap: 6px; background: #fde9a9; color: #4a3800;
     font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
@@ -467,6 +481,7 @@
   <div class="wrap head-title">
     <p class="sub">Work → Done · same structure</p>
   </div>
+  <div class="wrap go-usage hidden" id="go-usage" aria-live="polite"></div>
   <div class="wrap head-row">
     <div class="head-actions">
       <span id="autosave" class="autosave off" aria-live="polite">save once to enable auto-save</span>
@@ -3034,7 +3049,27 @@
     $('#models-dlg').showModal();
     loadModels(false);
   });
-  $('#btn-models-refresh').addEventListener('click', function () { loadModels(true); });
+  $('#btn-models-refresh').addEventListener('click', async function () {
+    try {
+      var r = await bridgeRequest('/api/models/refresh', { method: 'POST', body: {} });
+      toast((r.data && r.data.message) || 'Lists refreshed.');
+      loadModels(false);
+    } catch (e) { toast('Refresh failed: ' + (e && e.message ? e.message : String(e))); }
+  });
+  $('#models-body').addEventListener('click', async function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.mdl-save') : null;
+    if (!btn) return;
+    var card = btn.closest('.model-card'); var file = btn.getAttribute('data-file');
+    var selections = {};
+    if (card) { card.querySelectorAll('input.selin').forEach(function (inp) { var id = inp.getAttribute('data-id'); if (id) { var n = parseInt(inp.value || '0', 10); selections[id] = (isNaN(n) || n < 0) ? 0 : n; } }); }
+    try {
+      var r = await bridgeRequest('/api/models/save', { method: 'POST', body: { file: file, selections: selections } });
+      if (!r.data || !r.data.ok) throw new Error((r.data && r.data.error) || 'save failed');
+      modelsReport = r.data; renderModels(modelsReport);
+      toast('Model choices saved.');
+      loadGoUsage();
+    } catch (e) { toast('Save choices failed: ' + (e && e.message ? e.message : String(e))); }
+  });
   $('#models-x').addEventListener('click', function () { $('#models-dlg').close(); });
   $('#s-updates').addEventListener('change', function () {
     syncUpdateControls();
@@ -3281,28 +3316,57 @@
     }
   }
   var modelsReport = null;
+  var goUsageData = null;
   function modelLine(k, v) {
     var val = (v === undefined || v === null || String(v).trim() === '') ? '—' : String(v);
     return '<div><span class="k">' + esc(k) + ':</span> <span class="v">' + esc(val) + '</span></div>';
+  }
+  function stripMd(x) { return String(x || '').replace(/\*\*/g, '').replace(/`/g, '').trim(); }
+  function mdRow(line) { return String(line).trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); }); }
+  function isMdSep(line) { return /^\|[\s:|-]+\|?$/.test(String(line).trim()); }
+  function renderMdReport(raw, editable, file) {
+    var lines = String(raw || '').split(/\r?\n/); var out = []; var i = 0;
+    while (i < lines.length) {
+      var ln = lines[i].trim();
+      if (!ln) { i++; continue; }
+      if (ln.startsWith('## ')) { out.push('<div class="mdl-sec">' + esc(stripMd(ln.slice(3))) + '</div>'); i++; continue; }
+      if (ln.startsWith('|') && i + 1 < lines.length && isMdSep(lines[i + 1])) {
+        var head = mdRow(ln); i += 2; var rowsHtml = ''; var isSel = editable && head.length > 0 && stripMd(head[0]).toLowerCase() === 'sel';
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          if (isMdSep(lines[i])) { i++; continue; }
+          var cells = mdRow(lines[i]); var tr = '';
+          for (var j = 0; j < Math.min(cells.length, head.length); j++) {
+            if (j === 0 && isSel) {
+              var id = cells.length > 3 ? stripMd(cells[3]) : '';
+              var val = /^\d+$/.test(stripMd(cells[0])) ? stripMd(cells[0]) : '';
+              tr += '<td><input class="selin" type="number" min="1" max="99" value="' + esc(val) + '" data-id="' + esc(id) + '" placeholder="-"></td>';
+            } else { tr += '<td>' + esc(stripMd(cells[j])) + '</td>'; }
+          }
+          rowsHtml += '<tr>' + tr + '</tr>'; i++;
+        }
+        out.push('<div class="mdl-table-wrap"><table class="mdl-table"><thead><tr>' + head.map(function (h) { return '<th>' + esc(stripMd(h)) + '</th>'; }).join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>');
+        continue;
+      }
+      if (!ln.startsWith('_') && !ln.startsWith('*')) out.push('<div class="mdl-p">' + esc(stripMd(ln)) + '</div>');
+      i++;
+    }
+    return out.join('');
+  }
+  function modelCard(title, file, summary, raw, editable) {
+    return '<details class="model-card" open><summary>' + esc(title) + '</summary><div class="model-lines">' + summary + '</div>' +
+      renderMdReport(raw, editable, file) +
+      (editable ? '<div class="mdl-actions"><button type="button" class="btn sm primary mdl-save" data-file="' + esc(file) + '">Save choices</button><span class="hint mdl-stat"></span></div>' : '') +
+      '</details>';
   }
   function renderModels(d) {
     var body = $('#models-body'); if (!body) return;
     if (!d || !d.available) { body.innerHTML = '<div class="empty">' + esc((d && d.reason) || 'OpenCode and Hermes are required to show models and fallback.') + '</div>'; return; }
     var op = d.opencode || {}; var hb = d.hermes || {}; var fl = d.freeLlms || {};
-    var opHtml = '<details class="model-card" open><summary>OpenCode LLMs</summary><div class="model-lines">' +
-      modelLine('models', (op.count || 0) + ' · ' + (op.updated || '')) +
-      modelLine('Go', op.go) + modelLine('Free', op.free) + modelLine('recommended', op.recommended) + modelLine('most used', op.mostUsed) +
-      '</div></details>';
-    var hbHtml = '<details class="model-card" open><summary>Hermes fallback</summary><div class="model-lines">' +
-      modelLine('models', (hb.count || 0) + ' · ' + (hb.updated || '')) +
-      modelLine('OpenCode chain', hb.go) +
-      (Array.isArray(hb.highlights) ? hb.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '') +
-      '</div></details>';
-    var flHtml = '<details class="model-card" open><summary>Free LLMs</summary><div class="model-lines">' +
-      modelLine('models', (fl.count || 0) + ' free · ' + (fl.updated || '')) +
-      (Array.isArray(fl.highlights) ? fl.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '') +
-      '</div></details>';
-    body.innerHTML = '<div class="models-col">' + opHtml + flHtml + '</div><div class="models-col">' + hbHtml + '</div>';
+    var opSum = modelLine('models', (op.count || 0) + ' · ' + (op.updated || '')) + modelLine('Go', op.go) + modelLine('Free', op.free) + modelLine('recommended', op.recommended) + modelLine('most used', op.mostUsed);
+    var hbSum = modelLine('models', (hb.count || 0) + ' · ' + (hb.updated || '')) + modelLine('OpenCode chain', hb.go) + (Array.isArray(hb.highlights) ? hb.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '');
+    var flSum = modelLine('models', (fl.count || 0) + ' free · ' + (fl.updated || '')) + (Array.isArray(fl.highlights) ? fl.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '');
+    body.innerHTML = '<div class="models-col">' + modelCard('OpenCode LLMs', 'opencode_llms.md', opSum, op.raw, true) + modelCard('Free LLMs', 'free_llm.md', flSum, fl.raw, false) + '</div>' +
+      '<div class="models-col">' + modelCard('Hermes fallback', 'hermes_fallback.md', hbSum, hb.raw, true) + '</div>';
   }
   async function loadModels(announce) {
     if (!bridgeMode) { $('#btn-models').classList.add('hidden'); return; }
@@ -3314,6 +3378,51 @@
       if (modelsReport.available) renderModels(modelsReport);
       if (announce) toast(modelsReport.available ? 'Models and fallback lists refreshed.' : (modelsReport.reason || 'OpenCode and Hermes are required.'));
     } catch (e) { if (announce) toast('Models refresh failed: ' + (e && e.message ? e.message : String(e))); }
+  }
+  function fmtGoDate(iso, withTime) {
+    if (!iso) return '';
+    var d = new Date(iso); if (isNaN(d.getTime())) return '';
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getDate()) + '-' + p(d.getMonth() + 1) + (withTime ? ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) : '');
+  }
+  function renderGoUsage() {
+    var el = $('#go-usage'); if (!el) return;
+    var d = goUsageData;
+    if (!d || !d.available || activeDefaultAgentId() !== 'opencode') { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    var pct = Math.round(Number(d.monthly) || 0);
+    var link = ' · <a href="https://opencode.ai" target="_blank" rel="noopener noreferrer" title="Open the OpenCode console">console ↗</a>';
+    var st = String(d.monthlyStatus || '').toLowerCase();
+    var html;
+    if ((st !== '' && st !== 'ok') || pct >= 100) {
+      var until = fmtGoDate(d.resets, true);
+      html = 'Go monthly: <b>exhausted</b>' + (until ? ' until ' + esc(until) : '') + link;
+    } else {
+      var ren = fmtGoDate(d.resets, false);
+      var resetsD = new Date(d.resets); var today = new Date();
+      var hitTxt = '';
+      if (!isNaN(resetsD.getTime())) {
+        var start = new Date(resetsD.getFullYear(), resetsD.getMonth() - 1, Math.min(resetsD.getDate(), 28));
+        var days = Math.max(1, Math.floor((today - start) / 86400000));
+        var avg = pct / days;
+        if (avg > 0 && pct < 100) {
+          var hit = new Date(today.getTime() + ((100 - pct) / avg) * 86400000);
+          hitTxt = ' · 100% at ~' + fmtGoDate(hit.toISOString(), false);
+        }
+      }
+      var rol = '';
+      if (String(d.rollingStatus || '').toLowerCase() !== '' && String(d.rollingStatus || '').toLowerCase() !== 'ok') {
+        var rt = fmtGoDate(d.rollingResets, true); rol = ' · <span class="go-warn">5h exhausted' + (rt ? ' (resets ' + esc(rt) + ')' : '') + '</span>';
+      }
+      html = 'Go monthly: <b>' + pct + '%</b> used' + (ren ? ' · renews ' + esc(ren) : '') + hitTxt + rol + link;
+    }
+    el.innerHTML = html; el.classList.remove('hidden');
+  }
+  async function loadGoUsage() {
+    if (!bridgeMode || activeDefaultAgentId() !== 'opencode') { goUsageData = null; renderGoUsage(); return; }
+    try {
+      var r = await bridgeRequest('/api/go-usage');
+      if (r.data && r.data.ok) { goUsageData = r.data; renderGoUsage(); }
+    } catch (e) { }
   }
   async function initBridge() {
     var networkPage = !!window.__TASKPILOT_NETWORK__;
@@ -3331,6 +3440,7 @@
       if (lastBridgeBlock === null) lastBridgeBlock = taskBlockText(ORIGINAL_HTML);
       updateAutoSaveUI();
       loadModels(false);
+      loadGoUsage();
       if (bridgeNetwork) {
         applyHostUI();
       } else {
