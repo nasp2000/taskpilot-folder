@@ -59,7 +59,7 @@
   :focus-visible { outline: 2px solid #2c6be0; outline-offset: 2px; }
 
   header.app { background: var(--header-bg); color: #fff; padding: 22px 0 18px; flex: 0 0 auto; }
-  .head-top { text-align: left; }
+  .head-top { text-align: left; display: flex; align-items: baseline; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
   .head-top h1 { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 750; letter-spacing: -.02em; }
   .head-title { text-align: center; }
   .head-row { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: center; justify-content: flex-start; margin-top: 14px; }
@@ -68,7 +68,7 @@
   #btn-schedule { margin-left: auto; }
   #btn-models:not(.hidden) { margin-left: auto; }
   #btn-models:not(.hidden) + #btn-schedule { margin-left: 0; }
-  .go-usage { text-align: center; color: #cfe0ff; font-size: 13px; padding-top: 7px; line-height: 1.45; }
+  .go-usage { text-align: right; color: #cfe0ff; font-size: 13px; padding-top: 0; line-height: 1.45; margin-left: auto; }
   .go-usage b { color: #fff; }
   .go-usage .go-warn { color: #ffd479; font-weight: 600; }
   .go-usage a { color: #cfe0ff; text-decoration: none; }
@@ -477,11 +477,11 @@
 <header class="app">
   <div class="wrap head-top">
     <h1>TaskPilot-folder</h1>
+    <div class="go-usage hidden" id="go-usage" aria-live="polite"></div>
   </div>
   <div class="wrap head-title">
     <p class="sub">Work → Done · same structure</p>
   </div>
-  <div class="wrap go-usage hidden" id="go-usage" aria-live="polite"></div>
   <div class="wrap head-row">
     <div class="head-actions">
       <span id="autosave" class="autosave off" aria-live="polite" title="Auto-save status: open through the TaskPilot launcher or web page to enable saving">save once to enable auto-save</span>
