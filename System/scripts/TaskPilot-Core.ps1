@@ -682,3 +682,19 @@ function Get-TaskPilotFolderListing([string]$Root, [string]$Kind, [string]$RelPa
   if ($rel) { $i = $rel.LastIndexOf('/'); $parent = if ($i -gt 0) { $rel.Substring(0, $i) } else { "" } }
   return [ordered]@{ ok = $true; kind = $k; path = $rel; parent = $parent; exists = (Test-Path -LiteralPath $target -PathType Container); entries = $entries }
 }
+
+
+function Resolve-TaskPilotFolderFile([string]$Root, [string]$Kind, [string]$RelPath) {
+  $k = ([string]$Kind).Trim().ToLowerInvariant()
+  if (@("work","done") -notcontains $k) { throw "kind must be work or done" }
+  $baseName = if ($k -eq "work") { "Work" } else { "Done" }
+  $base = [System.IO.Path]::GetFullPath((Join-Path $Root $baseName))
+  $rel = ([string]$RelPath).Replace('\','/').Trim().Trim('/')
+  if (-not $rel -or $rel -match '(^|/)\.\.(/|$)') { throw "invalid file path" }
+  $target = [System.IO.Path]::GetFullPath((Join-Path $base $rel))
+  $baseWithSep = $base.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
+  if (-not $target.StartsWith($baseWithSep, [System.StringComparison]::OrdinalIgnoreCase)) { throw "path outside folder" }
+  if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "file not found" }
+  $fi = Get-Item -LiteralPath $target
+  return [pscustomobject]@{ FullName = $target; Name = $fi.Name; Size = [int64]$fi.Length }
+}

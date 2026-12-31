@@ -143,12 +143,12 @@ function Parse-TarefasTasks([string]$Dir, [hashtable]$ModelMap, [hashtable]$Sess
     if ($pl -match 'free.*ilimit|unlimited') { $policyNorm = "free_unlimited" }
     elseif ($pl -match 'free.*di|free_only|diario') { $policyNorm = "free_daily" }
     elseif ($pl -match '^pago$|^paid$|^go$') { $policyNorm = "paid" }
-    $folder =     $modelRaw = if ($policyNorm -eq "normal") { if ($modelUnlimited) { $modelUnlimited } elseif ($modelFree) { $modelFree } elseif ($modelGo) { $modelGo } else { $modelAny } } else { $modelAny }
+    $folder = ConvertTo-TaskPilotCleanFolder $DefaultFolder
+    $modelRaw = if ($policyNorm -eq "normal") { if ($modelUnlimited) { $modelUnlimited } elseif ($modelFree) { $modelFree } elseif ($modelGo) { $modelGo } else { $modelAny } } else { $modelAny }
     $model = Resolve-ModelId $modelRaw $ModelMap
     $last = (Get-MetaValue $meta '^ultimo avanco$').Trim()
     $missingRaw = (Get-MetaValue $meta '^falta').Trim()
     $tag = (Get-MetaValue $meta '^etiqueta$').Trim()
-ConvertTo-TaskPilotCleanFolder $DefaultFolder
     $notesParts = @("Imported from Tarefas $srcId")
     if ($rawState) { $notesParts += ("Tarefas state=" + $rawState) }
     if ($tag) { $notesParts += ("Etiqueta=" + $tag) }

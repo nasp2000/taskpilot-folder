@@ -3153,9 +3153,24 @@
   $('#btn-open-done').addEventListener('click', function () { openFolderBrowser('done'); });
   $('#folders-x').addEventListener('click', function () { $('#folders-dlg').close(); });
   $('#folders-up').addEventListener('click', function () { loadFolder(folderState.kind, folderState.parent); });
+  async function downloadFolderFile(path, name) {
+    try {
+      var res = await fetch('/api/folder-file', { method: 'POST', headers: { 'X-TaskPilot': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: folderState.kind, path: path }) });
+      if (!res.ok) { var msg = ''; try { msg = (await res.json()).error || ''; } catch (e) { } throw new Error(msg || ('HTTP ' + res.status)); }
+      var blob = await res.blob();
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a'); a.href = url; a.download = name || 'download'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      toast('Downloaded ' + (name || 'file') + '.');
+    } catch (e) { toast('Download failed: ' + (e && e.message ? e.message : String(e))); }
+  }
   $('#folders-list').addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('button.folder-row') : null;
-    if (btn) loadFolder(folderState.kind, btn.getAttribute('data-dir'));
+    if (!btn) return;
+    var dir = btn.getAttribute('data-dir');
+    if (dir !== null) { loadFolder(folderState.kind, dir); return; }
+    var file = btn.getAttribute('data-file');
+    if (file !== null) { downloadFolderFile(file, btn.getAttribute('data-name')); }
   });
   $('#s-updates').addEventListener('change', function () {
     syncUpdateControls();
@@ -3566,9 +3581,8 @@
       if (!entries.length) { list.innerHTML = '<div class="empty">Empty folder.</div>'; return; }
       list.innerHTML = entries.map(function (e) {
         var isDir = e.type === 'dir';
-        var tag = isDir ? 'button' : 'div';
-        var attrs = isDir ? ' type="button" class="folder-row" data-dir="' + esc(e.path) + '" title="Open folder ' + esc(e.path) + '"' : ' class="folder-row" title="' + esc(e.name) + '"';
-        return '<' + tag + attrs + '><span aria-hidden="true">' + (isDir ? '📁' : '📄') + '</span><span class="fname">' + esc(e.name) + '</span><span class="fmeta">' + (isDir ? 'folder' : fmtFileSize(e.size)) + ' · ' + esc(e.modified || '') + '</span></' + tag + '>';
+        var attrs = isDir ? ' type="button" class="folder-row" data-dir="' + esc(e.path) + '" title="Open folder ' + esc(e.path) + '"' : ' type="button" class="folder-row" data-file="' + esc(e.path) + '" data-name="' + esc(e.name) + '" title="Download ' + esc(e.name) + '"';
+        return '<button' + attrs + '><span aria-hidden="true">' + (isDir ? '📁' : '⬇️') + '</span><span class="fname">' + esc(e.name) + '</span><span class="fmeta">' + (isDir ? 'folder' : fmtFileSize(e.size) + ' · download') + ' · ' + esc(e.modified || '') + '</span></button>';
       }).join('');
     } catch (e) { toast('Folder failed: ' + (e && e.message ? e.message : String(e))); }
   }
