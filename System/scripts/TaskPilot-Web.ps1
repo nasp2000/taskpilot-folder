@@ -263,9 +263,10 @@ function Handle-WebRequest($Stream, $Req) {
   if ($path -eq "/api/block") {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
-    $block = Get-TaskBlock (Read-Utf8 $indexPath)
+    $curHtml = Read-Utf8 $indexPath
+    $block = Get-TaskBlock $curHtml
     if ($null -eq $block) { Send-WebJson $Stream 500 @{ ok = $false; error = "task JSON block not found" }; return }
-    Send-WebJson $Stream 200 @{ ok = $true; block = $block; network = $true }
+    Send-WebJson $Stream 200 @{ ok = $true; block = $block; hash = (Get-Sha256Hex $curHtml); network = $true }
     return
   }
   if ($path -eq "/api/save") {
@@ -276,6 +277,8 @@ function Handle-WebRequest($Stream, $Req) {
     $base = ""
     if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "html") { $html = [string]$reqObj.html }
     if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "base") { $base = [string]$reqObj.base }
+    $baseHash = ""
+    if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "baseHash") { $baseHash = [string]$reqObj.baseHash }
     if ([string]::IsNullOrWhiteSpace($html)) { Send-WebJson $Stream 400 @{ ok = $false; error = "html required" }; return }
     $newBlock = Get-TaskBlock $html
     if ($null -eq $newBlock) { Send-WebJson $Stream 400 @{ ok = $false; error = "html has no task JSON block" }; return }
@@ -290,8 +293,9 @@ function Handle-WebRequest($Stream, $Req) {
       $currentBlock = Get-TaskBlock $current
       $updated = $false
       $snapRel = ""
-      if ($base -and $currentBlock -ne $base) {
-        Send-WebJson $Stream 409 @{ ok = $false; error = "conflict"; block = $currentBlock }
+      $curHash = Get-Sha256Hex $current
+      if ([string]::IsNullOrWhiteSpace($baseHash) -or $baseHash.Trim().ToLowerInvariant() -ne $curHash -or ($base -and $currentBlock -ne $base)) {
+        Send-WebJson $Stream 409 @{ ok = $false; error = "conflict"; block = $currentBlock; hash = $curHash }
         return
       }
       if ($html -ne $current) {
@@ -314,7 +318,8 @@ function Handle-WebRequest($Stream, $Req) {
         }
         $updated = $true
       }
-      Send-WebJson $Stream 200 @{ ok = $true; updated = $updated; block = $newBlock; snapshot = $snapRel; network = $true }
+      $savedHtml = if ($updated) { $html } else { $current }
+      Send-WebJson $Stream 200 @{ ok = $true; updated = $updated; block = $newBlock; hash = (Get-Sha256Hex $savedHtml); snapshot = $snapRel; network = $true }
       return
     } finally {
       try { $writeLock.ReleaseMutex() } catch { }

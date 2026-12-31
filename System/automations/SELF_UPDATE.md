@@ -13,4 +13,6 @@ pwsh -NoProfile -File System/scripts/Update-TaskPilot.ps1 -Root <root> [-DryRun]
 ```
 Offline `-ArchivePath <zip>` (opt `-CommitSha <id>`), `-Force`; exit `0` up-to-date/updated or skipped when updates are disabled in Settings, `1` error (network/invalid archive/validation); unchanged on error. UI **Allow automatic and manual updates** unchecked disables the auto-update schedule and API update (`Updates are disabled in Settings`).
 
+**UI/save safety:** after a successful update the page reloads automatically. Save APIs require the full-file `baseHash` from `/api/block`; saves from stale pre-update pages get `409 conflict`, and the updater marks the local task block (`_selfUpdate`) so old open pages cannot overwrite new source. A browser refresh after updating is still safe.
+
 **Schedule:** installer adds self-update: Windows hidden task `TaskPilot-Update` daily **04:30** (network available; `Update-TaskPilot.ps1 -Root <root>`); Linux/RPi tagged cron `# taskpilot:TaskPilot-Update` (`30 4 * * *`). `-Status`→`SelfUpdateInstalled=true/false`. `NoSelfUpdate` option on the watcher install removes/skips `TaskPilot-Update`; `-Remove` removes watcher+`TaskPilot-Tools-Update`, `TaskPilot-Update`; web `-Remove` unchanged. Folder moved→rerun installer. Git clones: `git pull`; updater works but leaves tree modified.

@@ -1677,6 +1677,7 @@
   var bridgeMode = false;
   var bridgeNetwork = false;
   var lastBridgeBlock = null;
+  var lastBridgeHash = null;
   var bridgeStatus = null;
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -2942,8 +2943,8 @@
         renderUpdateUI();
         var msg = String(d.output || d.error || ('HTTP ' + x.r.status)).trim();
         if (!x.r.ok || !d.ok) throw new Error(msg || 'update failed');
-        toast(dryRun ? (msg || 'Update check complete.') : (msg ? msg + ' — reload the page to apply.' : 'TaskPilot updated — reload the page.'));
-        if (!dryRun) setTimeout(function () { refreshUpdateStatus(); }, 1500);
+        toast(dryRun ? (msg || 'Update check complete.') : (msg ? msg + ' — reloading…' : 'TaskPilot updated — reloading…'));
+        if (!dryRun) setTimeout(function () { location.reload(); }, 1500);
       })
       .catch(function (e) { toast('Update failed: ' + (e && e.message ? e.message : String(e))); })
       .finally(function () { if (bc) bc.disabled = false; if (bn) bn.disabled = false; });
@@ -3170,7 +3171,13 @@
         toast('System/index.html changed externally (another writer?). Click Reload before saving.');
         return false;
       }
-      var r = await bridgeRequest('/api/save', { method: 'POST', body: { html: out.html, base: cur.data.block } });
+      if (lastBridgeHash !== null && cur.data.hash && cur.data.hash !== lastBridgeHash) {
+        conflict = true;
+        updateAutoSaveUI();
+        toast('TaskPilot files changed (update?). Click Reload before saving.');
+        return false;
+      }
+      var r = await bridgeRequest('/api/save', { method: 'POST', body: { html: out.html, base: cur.data.block, baseHash: cur.data.hash || lastBridgeHash || '' } });
       if (r.status === 409) {
         conflict = true;
         updateAutoSaveUI();
@@ -3179,6 +3186,7 @@
       }
       if (!r.data || !r.data.ok) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
       lastBridgeBlock = r.data.block;
+      lastBridgeHash = r.data.hash || cur.data.hash || lastBridgeHash;
       if (seq === undefined || seq === changeSeq) setDirty(false); else scheduleAutoSave();
       updateAutoSaveUI();
       return true;
@@ -3198,7 +3206,7 @@
       bridgeNetwork = !!(r.data.network || networkPage);
       try {
         var b = await bridgeRequest('/api/block');
-        if (b.data && b.data.ok) lastBridgeBlock = b.data.block;
+        if (b.data && b.data.ok) { lastBridgeBlock = b.data.block; lastBridgeHash = b.data.hash || null; }
       } catch (e) { /* fall back to the page copy until the first save */ }
       if (lastBridgeBlock === null) lastBridgeBlock = taskBlockText(ORIGINAL_HTML);
       updateAutoSaveUI();

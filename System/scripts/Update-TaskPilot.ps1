@@ -196,14 +196,16 @@ try {
   $localHtml = Read-Utf8 $localIndex
   $localMatch = Get-BlockMatch $localHtml
   if (-not $localMatch.Success) { throw "local System/index.html has no taskpilot-tasks JSON block" }
-  try { $null = ($localMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "local taskpilot-tasks block is not valid JSON" }
+  try { $localObj = $localMatch.Groups[1].Value | ConvertFrom-Json } catch { throw "local taskpilot-tasks block is not valid JSON" }
+  $localObj | Add-Member -NotePropertyName "_selfUpdate" -NotePropertyValue $targetCommit -Force
+  $localBlock = ConvertTo-Json -InputObject $localObj -Depth 12
   $newIndexStage = Join-Path $stageDir "System/index.html"
   $newHtml = Read-Utf8 $newIndexStage
   $newMatch = Get-BlockMatch $newHtml
   if (-not $newMatch.Success) { throw "update System/index.html has no taskpilot-tasks JSON block" }
   try { $null = ($newMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "update taskpilot-tasks block is not valid JSON" }
   $lg = $newMatch.Groups[1]
-  $mergedHtml = $newHtml.Substring(0, $lg.Index) + $localMatch.Groups[1].Value + $newHtml.Substring($lg.Index + $lg.Length)
+  $mergedHtml = $newHtml.Substring(0, $lg.Index) + $localBlock + $newHtml.Substring($lg.Index + $lg.Length)
   $mergedMatch = Get-BlockMatch $mergedHtml
   if (-not $mergedMatch.Success) { throw "merged System/index.html lost the taskpilot-tasks block" }
   try { $null = ($mergedMatch.Groups[1].Value | ConvertFrom-Json) } catch { throw "merged taskpilot-tasks block is not valid JSON" }

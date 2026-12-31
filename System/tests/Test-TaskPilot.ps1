@@ -127,6 +127,7 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok ($h.Contains('id="s-runner-service"') -and $h.Contains('runnerService')) "settings expose continuous runner service option"
   Test-Ok ($h.Contains('class="schedule hidden" id="schedule-card"') -and $h.Contains('function activeDefaultAgentId()') -and $h.Contains("classList.toggle('hidden', !show)") -and $h.Contains('id="s-mode-label"')) "Copilot schedule card hidden unless Copilot is the active default agent"
   Test-Ok ($h.Contains('id="btn-schedule"') -and $h.Contains('>Settings</button>')) "settings button available independently of Copilot schedule card"
+  Test-Ok ($h.Contains('lastBridgeHash') -and $h.Contains('baseHash: cur.data.hash') -and $h.Contains('location.reload()')) "stale post-update page cannot overwrite new source and update reloads"
   Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
   Test-Ok ($h.Contains('TaskPilot-folder') -and $h.Contains('Work') -and $h.Contains('same structure')) "banner shows TaskPilot-folder and Work struct caption"
   $softFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root "System/Software") -Force | Where-Object { $_.Name -ne 'README.md' })
@@ -495,13 +496,20 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   $r1 = Invoke-Http "GET" ($base + "/api/agent-status") $ax
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).ok -eq $true) "web agent-status endpoint works"
   $btn = Invoke-Http "GET" ($base + "/api/block") $ax
-  $baseBlock = ($btn.Text | ConvertFrom-Json).block
+  $blk = $btn.Text | ConvertFrom-Json
+  $baseBlock = $blk.block
+  $baseHash = $blk.hash
+  Test-Ok ($baseHash -match '^[0-9a-f]{64}$') "web block returns full-file hash"
   $page = (Invoke-Http "GET" ($base + "/") $auth).Text
-  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $page; base = ($baseBlock + "x") } | ConvertTo-Json -Compress)
+  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $page; base = ($baseBlock + "x"); baseHash = $baseHash } | ConvertTo-Json -Compress)
   Test-Ok ($r1.Status -eq 409) "web save conflict -> 409"
+  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $page; base = $baseBlock } | ConvertTo-Json -Compress)
+  Test-Ok ($r1.Status -eq 409) "web save rejects legacy page without hash (post-update overwrite guard)"
+  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $page; base = $baseBlock; baseHash = ($baseHash + "x") } | ConvertTo-Json -Compress)
+  Test-Ok ($r1.Status -eq 409) "web save rejects stale full-file hash"
   $newPage = $page.Replace('"nextId": 1', '"nextId": 2')
-  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $newPage; base = $baseBlock } | ConvertTo-Json -Compress)
-  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).updated -eq $true) "web save succeeds and snapshots"
+  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $newPage; base = $baseBlock; baseHash = $baseHash } | ConvertTo-Json -Compress)
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).updated -eq $true -and ($r1.Text | ConvertFrom-Json).hash -match '^[0-9a-f]{64}$') "web save succeeds and snapshots"
   Stop-TestProcess $web
   Remove-Item Env:TASKPILOT_WEB_USER -ErrorAction SilentlyContinue
   Remove-Item Env:TASKPILOT_WEB_PASS -ErrorAction SilentlyContinue
@@ -537,6 +545,13 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   $r1 = Invoke-Http "POST" ($base + "/api/schedule") $ax (@{ everyMinutes = 30; scheduler = $true; keepAwake = $false; web = $false; updates = $false } | ConvertTo-Json -Compress)
   $schedRes = $r1.Text | ConvertFrom-Json
   Test-Ok ($r1.Status -eq 200 -and $schedRes.updates -eq $false -and (@($schedRes.lines) -join " ") -match "WouldRemoveSelfUpdate=true") "bridge schedule API disables auto-update"
+  $blk = (Invoke-Http "GET" ($base + "/api/block") $ax).Text | ConvertFrom-Json
+  Test-Ok ($blk.hash -match '^[0-9a-f]{64}$') "bridge block returns full-file hash"
+  $bpage = (Invoke-Http "GET" ($base + "/") @{}).Text
+  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $bpage; base = $blk.block } | ConvertTo-Json -Compress)
+  Test-Ok ($r1.Status -eq 409) "bridge save rejects legacy page without hash"
+  $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $bpage; base = $blk.block; baseHash = $blk.hash } | ConvertTo-Json -Compress)
+  Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).hash -eq $blk.hash) "bridge save accepts current full-file hash"
   $r1 = Invoke-Http "POST" ($base + "/api/agent-run") $ax "{}"
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).started -eq $true) "bridge agent-run starts background runner"
   $done = $false
@@ -696,6 +711,7 @@ Test-Run "Self-update from local archive preserves user data" {
   Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r "CONTRIBUTING.md")).Contains("CONTRIBUTING NATIVE")) "self-update applies CONTRIBUTING.md"
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   Test-Ok ($html.Contains($marker) -and $html.Contains("Keep me")) "self-update merges new index with local tasks"
+  Test-Ok ($html.Contains('"_selfUpdate"') -and $html.Contains('native123')) "self-update marks board block so stale open pages conflict"
   Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r ".gitignore")).Contains("UPDATED GITIGNORE")) "self-update replaces read-only/hidden .gitignore on Windows"
   Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r "System/state/work-ledger.json")).Contains('"schema"')) "self-update preserves work-ledger state"
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "Work/evil.txt"))) "self-update does not write Work files"

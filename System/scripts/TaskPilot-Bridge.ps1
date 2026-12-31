@@ -85,6 +85,13 @@ function Get-TaskBlock([string]$Html) {
   if (-not $m.Success) { return $null }
   return $m.Groups[1].Value.Trim()
 }
+function Get-TextSha256([string]$Text) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
+    return ([BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant())
+  } finally { $sha.Dispose() }
+}
 
 function Send-Response($Stream, [int]$Status, [string]$ContentType, [byte[]]$BodyBytes) {
   $reason = "OK"
@@ -376,9 +383,10 @@ function Handle-Request($Stream, $Req) {
   if ($path -eq "/api/block") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
-    $block = Get-TaskBlock (Read-Utf8 $indexPath)
+    $curHtml = Read-Utf8 $indexPath
+    $block = Get-TaskBlock $curHtml
     if ($null -eq $block) { Send-Json $Stream 500 @{ ok = $false; error = "task JSON block not found" }; return }
-    Send-Json $Stream 200 @{ ok = $true; block = $block }
+    Send-Json $Stream 200 @{ ok = $true; block = $block; hash = (Get-TextSha256 $curHtml) }
     return
   }
 
@@ -419,6 +427,8 @@ function Handle-Request($Stream, $Req) {
     $html = [string]$reqObj.html
     $base = ""
     if ($reqObj.PSObject.Properties.Name -contains "base") { $base = [string]$reqObj.base }
+    $baseHash = ""
+    if ($reqObj.PSObject.Properties.Name -contains "baseHash") { $baseHash = [string]$reqObj.baseHash }
     $newBlock = Get-TaskBlock $html
     if ($null -eq $newBlock) { Send-Json $Stream 400 @{ ok = $false; error = "task JSON block missing from html" }; return }
     try { $null = ($newBlock | ConvertFrom-Json) } catch { Send-Json $Stream 400 @{ ok = $false; error = "task JSON block is not valid JSON" }; return }
@@ -431,8 +441,9 @@ function Handle-Request($Stream, $Req) {
       $current = Read-Utf8 $indexPath
       $curBlock = Get-TaskBlock $current
       if ($null -eq $curBlock) { Send-Json $Stream 500 @{ ok = $false; error = "current System/index.html has no task JSON block" }; return }
-      if ($curBlock -ne $base.Trim()) {
-        Send-Json $Stream 409 @{ ok = $false; error = "conflict"; block = $curBlock }
+      $curHash = Get-TextSha256 $current
+      if ([string]::IsNullOrWhiteSpace($baseHash) -or $baseHash.Trim().ToLowerInvariant() -ne $curHash -or $curBlock -ne $base.Trim()) {
+        Send-Json $Stream 409 @{ ok = $false; error = "conflict"; block = $curBlock; hash = $curHash }
         return
       }
       $snapRel = ""
@@ -458,7 +469,8 @@ function Handle-Request($Stream, $Req) {
         }
         $snapRel = "System/Archive/index-snapshots/" + $snapName
       }
-      Send-Json $Stream 200 @{ ok = $true; block = $newBlock; snapshot = $snapRel }
+      $savedHtml = if ($current -ne $html) { $html } else { $current }
+      Send-Json $Stream 200 @{ ok = $true; block = $newBlock; hash = (Get-TextSha256 $savedHtml); snapshot = $snapRel }
       return
     } finally {
       try { $writeLock.ReleaseMutex() } catch { }
