@@ -137,7 +137,7 @@ function Parse-TarefasTasks([string]$Dir, [hashtable]$ModelMap, [hashtable]$Sess
     $modelGo = Get-MetaValue $meta '^(modelo pago|modelo go)$'
     $modelAny = Get-MetaValue $meta '^modelo$'
     $modelUnlimited = Clean-Cell (Get-MetaValue $meta '^modelo ilimitado$')
-    $modelRaw = $modelAny
+    $modelRaw = if ($policyNorm -eq "normal") { if ($modelUnlimited) { $modelUnlimited } elseif ($modelFree) { $modelFree } elseif ($modelGo) { $modelGo } else { $modelAny } } else { $modelAny }
     $model = Resolve-ModelId $modelRaw $ModelMap
     $last = (Get-MetaValue $meta '^ultimo avanco$').Trim()
     $missingRaw = (Get-MetaValue $meta '^falta').Trim()

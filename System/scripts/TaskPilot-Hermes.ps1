@@ -193,10 +193,10 @@ try {
       exit 0
     }
     "eligible" {
-      $board = Read-TaskPilotBoard $Root
+      $boardObj = Read-TaskPilotBoard $Root
       $prio = @{ High = 0; Normal = 1; Low = 2 }
       $list = @()
-      foreach ($t in @(Get-TaskPilotTasks $board.Data)) {
+      foreach ($t in @(Get-TaskPilotTasks $boardObj.Data)) {
         $st = [string](Get-TaskPilotProp $t 'state' '')
         if (@('NEW','REOPEN') -notcontains $st) { continue }
         $p = [string](Get-TaskPilotProp $t 'priority' 'Normal'); $rank = if ($prio.ContainsKey($p)) { $prio[$p] } else { 1 }
@@ -209,8 +209,8 @@ try {
     }
     "qget" {
       if (-not $TaskId) { throw "qget requires -TaskId T<n>" }
-      $board = Read-TaskPilotBoard $Root
-      $t = Find-TaskPilotTask $board.Data $TaskId
+      $boardObj = Read-TaskPilotBoard $Root
+      $t = Find-TaskPilotTask $boardObj.Data $TaskId
       if ($null -eq $t) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; blocked = $true; reason = "task not found"; retryAfterEpoch = 0 }) -Compress); exit 4 }
       $st = [string](Get-TaskPilotProp $t 'state' '')
       if (@('NEW','REOPEN') -notcontains $st) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; blocked = $true; reason = ("task state " + $st + " is not runnable"); retryAfterEpoch = 0 }) -Compress); exit 4 }
@@ -264,8 +264,8 @@ try {
     }
     "launch" {
       if (-not $TaskId) { throw "launch requires -TaskId T<n>" }
-      $board = Read-TaskPilotBoard $Root
-      $t = Find-TaskPilotTask $board.Data $TaskId
+      $boardObj = Read-TaskPilotBoard $Root
+      $t = Find-TaskPilotTask $boardObj.Data $TaskId
       if ($null -eq $t) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = "task not found" }) -Compress); exit 4 }
       $st = [string](Get-TaskPilotProp $t 'state' '')
       if (@('NEW','REOPEN') -notcontains $st) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("task state " + $st + " is not runnable") }) -Compress); exit 4 }
@@ -277,7 +277,7 @@ try {
       foreach ($f in @(Get-ChildItem -LiteralPath $runsDir -Filter "*.json" -File -ErrorAction SilentlyContinue)) {
         try { $r = Read-TaskPilotUtf8 $f.FullName | ConvertFrom-Json; if (Test-PidAlive ([int]$r.pid)) { $live++ } } catch { }
       }
-      $par = 1; try { $par = [int](Get-TaskPilotProp $board.Data.settings 'parallelism' 1) } catch { $par = 1 }; if ($par -lt 1) { $par = 1 }; if ($par -gt 4) { $par = 4 }
+      $par = 1; try { $par = [int](Get-TaskPilotProp $boardObj.Data.settings 'parallelism' 1) } catch { $par = 1 }; if ($par -lt 1) { $par = 1 }; if ($par -gt 4) { $par = 4 }
       $cfg = Get-HermesConfig
       if ($null -ne $cfg -and $null -ne $cfg.PSObject.Properties['parallelism']) { try { $par = [Math]::Max(1, [Math]::Min(4, [int]$cfg.parallelism)) } catch { } }
       if ($live -ge $par) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: live=" + $live + " target=" + $par) }) -Compress); exit 3 }

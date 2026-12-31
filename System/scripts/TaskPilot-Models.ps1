@@ -92,7 +92,7 @@ function Get-TaskPilotQuotaState([string]$Root, [datetime]$Now) {
   }
   return [pscustomobject]@{ Class = $cls; Until = $until }
 }
-function Set-TaskPilotQuotaState([string]$Root, [string]$Class, [int64]$Until = 0, [datetime]$Now = $null) {
+function Set-TaskPilotQuotaState([string]$Root, [string]$Class, [int64]$Until = 0, $Now = $null) {
   if ($null -eq $Now) { $Now = Get-TaskPilotLisbonNow }
   $p = Join-Path (Get-TaskPilotHermesStateDir $Root) "quota.state"
   $day = $Now.ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
@@ -129,7 +129,7 @@ function Get-TaskPilotActiveHold([string]$Root, [string]$TaskId, [datetime]$Now)
   }
   return $out
 }
-function Select-TaskPilotModel([string]$Root, $Task, [datetime]$Now = $null) {
+function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   if ($null -eq $Now) { $Now = Get-TaskPilotLisbonNow }
   $tid = [string](Get-TaskPilotProp $Task 'id' '')
   $explicit = [string](Get-TaskPilotProp $Task 'model' '')
