@@ -886,6 +886,23 @@
       <span class="hint">Sends a short Telegram message on DONE / BLOCKED / REVIEW / REOPEN events. The bot token stays in the local file (never stored in the board). Leave empty to disable.</span>
     </div>
     <div class="fld">
+      <label for="s-smtp-host">Email SMTP notifications <span class="hint">(optional)</span></label>
+      <div class="grid2">
+        <div class="fld"><label for="s-smtp-host">SMTP host</label><input id="s-smtp-host" type="text" placeholder="smtp.example.com"></div>
+        <div class="fld"><label for="s-smtp-port">Port</label><input id="s-smtp-port" type="number" min="1" max="65535" placeholder="587"></div>
+      </div>
+      <div class="grid2">
+        <div class="fld"><label for="s-smtp-from">From</label><input id="s-smtp-from" type="text" placeholder="taskpilot@example.com"></div>
+        <div class="fld"><label for="s-smtp-to">To <span class="hint">(comma-separated)</span></label><input id="s-smtp-to" type="text" placeholder="owner@example.com"></div>
+      </div>
+      <div class="grid2">
+        <div class="fld"><label for="s-smtp-user">Username</label><input id="s-smtp-user" type="text" placeholder="optional"></div>
+        <div class="fld"><label for="s-smtp-pass-file">Password file</label><input id="s-smtp-pass-file" type="text" placeholder="~/.hermes/smtp_pass"></div>
+      </div>
+      <label class="check-row" for="s-smtp-ssl"><input id="s-smtp-ssl" type="checkbox" checked> Use TLS/SSL</label>
+      <span class="hint">Sends task event emails (DONE / BLOCKED / REVIEW / REOPEN). The password stays in the local file, never in the board. Leave host/to empty to disable.</span>
+    </div>
+    <div class="fld">
       <label for="s-go-key-file">Go usage key file <span class="hint">(optional)</span></label>
       <input id="s-go-key-file" type="text" placeholder="~/.hermes/go_key">
       <span class="hint">Path to the OpenCode Go API key file on this machine (the key itself is never stored in the board). Used for the Go monthly usage line and model quota checks.</span>
@@ -1972,6 +1989,13 @@
           intakeToken: typeof au.intakeToken === 'string' ? au.intakeToken : '',
           telegramTokenFile: typeof au.telegramTokenFile === 'string' ? au.telegramTokenFile : '',
           telegramChatId: typeof au.telegramChatId === 'string' ? au.telegramChatId : '',
+          smtpHost: typeof au.smtpHost === 'string' ? au.smtpHost : '',
+          smtpPort: Number(au.smtpPort) > 0 ? Math.min(65535, Math.round(Number(au.smtpPort))) : 587,
+          smtpFrom: typeof au.smtpFrom === 'string' ? au.smtpFrom : '',
+          smtpTo: typeof au.smtpTo === 'string' ? au.smtpTo : '',
+          smtpUser: typeof au.smtpUser === 'string' ? au.smtpUser : '',
+          smtpPasswordFile: typeof au.smtpPasswordFile === 'string' ? au.smtpPasswordFile : '',
+          smtpSsl: au.smtpSsl !== false,
           updates: au.updates !== false
         };
       })(),
@@ -2754,6 +2778,13 @@
     $('#s-intake-token').value = auSet.intakeToken || '';
     $('#s-telegram-token-file').value = auSet.telegramTokenFile || '';
     $('#s-telegram-chat-id').value = auSet.telegramChatId || '';
+    $('#s-smtp-host').value = auSet.smtpHost || '';
+    $('#s-smtp-port').value = auSet.smtpPort || 587;
+    $('#s-smtp-from').value = auSet.smtpFrom || '';
+    $('#s-smtp-to').value = auSet.smtpTo || '';
+    $('#s-smtp-user').value = auSet.smtpUser || '';
+    $('#s-smtp-pass-file').value = auSet.smtpPasswordFile || '';
+    $('#s-smtp-ssl').checked = auSet.smtpSsl !== false;
     syncUpdateControls();
     refreshUpdateStatus();
     var defAgent = activeDefaultAgentId();
@@ -2841,6 +2872,13 @@
           intakeToken: $('#s-intake-token').value.trim(),
           telegramTokenFile: $('#s-telegram-token-file').value.trim(),
           telegramChatId: $('#s-telegram-chat-id').value.trim(),
+          smtpHost: $('#s-smtp-host').value.trim(),
+          smtpPort: Math.min(65535, Math.max(1, parseInt($('#s-smtp-port').value || '587', 10) || 587)),
+          smtpFrom: $('#s-smtp-from').value.trim(),
+          smtpTo: $('#s-smtp-to').value.trim(),
+          smtpUser: $('#s-smtp-user').value.trim(),
+          smtpPasswordFile: $('#s-smtp-pass-file').value.trim(),
+          smtpSsl: $('#s-smtp-ssl').checked,
           updates: $('#s-updates').checked
         };
       })(),

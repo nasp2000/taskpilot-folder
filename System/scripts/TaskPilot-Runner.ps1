@@ -337,6 +337,28 @@ function Invoke-RunnerTask($Task, $Agent) {
       if ($wu -match '^https?://') { Invoke-RestMethod -Uri $wu -Method Post -ContentType 'application/json' -Body $nrec -TimeoutSec 8 -UseBasicParsing | Out-Null }
       $tgFile = [string](Get-TaskPilotProp $au 'telegramTokenFile' '')
       $tgChat = [string](Get-TaskPilotProp $au 'telegramChatId' '')
+      $smtpHost = [string](Get-TaskPilotProp $au 'smtpHost' '')
+      $smtpTo = [string](Get-TaskPilotProp $au 'smtpTo' '')
+      if ($smtpHost -and $smtpTo) {
+        $smtpPort = 587; try { $smtpPort = [int](Get-TaskPilotProp $au 'smtpPort' 587) } catch { $smtpPort = 587 }
+        $smtpFrom = [string](Get-TaskPilotProp $au 'smtpFrom' ''); if (-not $smtpFrom) { $smtpFrom = [string](Get-TaskPilotProp $au 'smtpUser' 'taskpilot@localhost') }
+        $smtpUser = [string](Get-TaskPilotProp $au 'smtpUser' '')
+        $smtpPassFile = [string](Get-TaskPilotProp $au 'smtpPasswordFile' '')
+        $mail = New-Object System.Net.Mail.MailMessage
+        $mail.From = New-Object System.Net.Mail.MailAddress($smtpFrom)
+        foreach ($rcpt in @($smtpTo -split '[,; ]+' | Where-Object { $_.Trim() })) { $mail.To.Add($rcpt.Trim()) }
+        $mail.Subject = "TaskPilot " + $evt + " " + $id + " - " + [string](Get-TaskPilotProp $Task 'title' '')
+        $mail.Body = $lastMsg + "`n`nAgent: " + $agentId + "`nState: " + $newState + "`nLog: " + $logRel
+        $client = New-Object System.Net.Mail.SmtpClient($smtpHost, $smtpPort)
+        $client.Timeout = 8000
+        $ssl = [bool](Get-TaskPilotProp $au 'smtpSsl' $true); $client.EnableSsl = $ssl
+        if ($smtpUser) {
+          $smtpPass = ""
+          if ($smtpPassFile -and (Test-Path -LiteralPath $smtpPassFile -PathType Leaf)) { $smtpPass = (Read-TaskPilotUtf8 $smtpPassFile).Trim() }
+          $client.Credentials = New-Object System.Net.NetworkCredential($smtpUser, $smtpPass)
+        }
+        try { $client.Send($mail) } finally { try { $mail.Dispose() } catch { }; try { $client.Dispose() } catch { } }
+      }
       if ($tgFile -and $tgChat -and (Test-Path -LiteralPath $tgFile -PathType Leaf)) {
         $tgTok = (Read-TaskPilotUtf8 $tgFile).Trim()
         if ($tgTok) {
