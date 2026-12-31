@@ -122,6 +122,7 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok ((Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Windows.vbs")) -and (Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Linux.sh")) -and -not (Test-Path -LiteralPath (Join-Path $Root "index.html"))) "root launchers exist and index.html moved to System/"
   Test-Ok ($h.Contains('id="update-box"') -and $h.Contains('/api/update') -and $h.Contains('TaskPilot updates')) "settings expose TaskPilot update check/apply controls"
   Test-Ok ($h.Contains('id="btn-agent-pause"') -and $h.Contains('id="btn-agent-stop"') -and $h.Contains('/api/agent-pause') -and $h.Contains('/api/agent-cancel')) "agent panel exposes pause and cancel controls"
+  Test-Ok ($h.Contains('id="s-runner-service"') -and $h.Contains('runnerService')) "settings expose continuous runner service option"
   Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
   Test-Ok ($h.Contains('TaskPilot-folder') -and $h.Contains('Work') -and $h.Contains('same structure')) "banner shows TaskPilot-folder and Work struct caption"
   $softFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root "System/Software") -Force | Where-Object { $_.Name -ne 'README.md' })
@@ -539,24 +540,39 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
 Test-Run "Scheduler dry-run and Linux cron fake sandbox" {
   $r = New-TempRoot
   $inst = Join-Path $r "System/scripts/Install-TaskPilotScheduler.ps1"
-  $res = Invoke-TestScript $inst @("-Root", $r, "-EveryMinutes", "30", "-DryRun")
-  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "WouldInstallToolsUpdate=true" -and $res.StdOut -match "WouldInstallSelfUpdate=true") "scheduler dry-run reports tools/self-update"
+  $res = Invoke-TestScript $inst @("-Root", $r, "-EveryMinutes", "30", "-Runner", "-DryRun")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "WouldInstallToolsUpdate=true" -and $res.StdOut -match "WouldInstallSelfUpdate=true" -and $res.StdOut -match "WouldInstallRunner=true") "scheduler dry-run reports tools/self-update/runner"
   if (-not $script:TestIsWin) {
     $fakebin = Join-Path $r "fakebin"; [void](New-Item -ItemType Directory -Path $fakebin -Force)
     $cronStore = Join-Path $r "fake-crontab.txt"
     $cronSh = "#!/usr/bin/env bash`nstore=`"`$FAKE_CRONTAB_STORE`"`nif [ `"`$1`" = `"-l`" ]; then if [ -f `"`$store`" ]; then cat `"`$store`"; exit 0; else exit 1; fi; fi`nif [ -f `"`$1`" ]; then cp `"`$1`" `"`$store`"; exit 0; fi`nexit 2`n"
     Write-TestText (Join-Path $fakebin "crontab") $cronSh
     & chmod +x (Join-Path $fakebin "crontab")
+    $sysCall = "#!/usr/bin/env bash`necho `"`$0 `$*`" >> `"`${FAKE_SYSTEMD_LOG:-/dev/null}`"`nexit 0`n"
+    foreach ($fakeCmd in @("systemctl", "loginctl")) { Write-TestText (Join-Path $fakebin $fakeCmd) $sysCall; & chmod +x (Join-Path $fakebin $fakeCmd) }
+    $xdgTmp = Join-Path $r "xdg-config"
+    [void](New-Item -ItemType Directory -Force -Path (Join-Path $xdgTmp "systemd/user"))
     $oldPath = $env:PATH; $oldStore = $env:FAKE_CRONTAB_STORE; $oldPwsh = $env:TASKPILOT_PWSH
+    $oldXdg = $env:XDG_CONFIG_HOME; $oldSysLog = $env:FAKE_SYSTEMD_LOG
     $env:PATH = $fakebin + [System.IO.Path]::PathSeparator + $oldPath
     $env:FAKE_CRONTAB_STORE = $cronStore
     $env:TASKPILOT_PWSH = $script:PS
+    $env:XDG_CONFIG_HOME = $xdgTmp
+    $env:FAKE_SYSTEMD_LOG = Join-Path $r "systemd-calls.txt"
     try {
       $res = Invoke-TestScript $inst @("-Root", $r, "-EveryMinutes", "30")
       $cron = if (Test-Path -LiteralPath $cronStore) { Get-Content -Raw -LiteralPath $cronStore } else { "" }
       Test-Ok ($res.ExitCode -eq 0 -and $cron.Contains("# taskpilot:TaskPilot-Watch") -and $cron.Contains("# taskpilot:TaskPilot-Tools-Update") -and $cron.Contains("# taskpilot:TaskPilot-Update")) "Linux installer writes watcher, tools and self-update cron lines"
       $res = Invoke-TestScript $inst @("-Root", $r, "-Status")
       Test-Ok ($res.StdOut -match "WatchInstalled=true" -and $res.StdOut -match "ToolsUpdateInstalled=true" -and $res.StdOut -match "SelfUpdateInstalled=true") "Linux status reports schedules"
+      $res = Invoke-TestScript $inst @("-Root", $r, "-Runner", "-RunnerOnly")
+      $unitPath = Join-Path $xdgTmp "systemd/user/taskpilot-runner.service"
+      $unit = if (Test-Path -LiteralPath $unitPath) { Get-Content -Raw -LiteralPath $unitPath } else { "" }
+      Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "RunnerInstalled=true" -and $unit.Contains("TaskPilot-Runner.ps1") -and $unit.Contains("-Loop -IntervalSeconds 60") -and $unit.Contains("Restart=always")) "Linux runner service unit installed (loop 60s)"
+      $res = Invoke-TestScript $inst @("-Root", $r, "-Status")
+      Test-Ok ($res.StdOut -match "RunnerInstalled=true") "status reports runner service installed"
+      $res = Invoke-TestScript $inst @("-Root", $r, "-NoRunner")
+      Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "RunnerRemoved=true" -and -not (Test-Path -LiteralPath $unitPath)) "NoRunner removes runner service unit"
       $res = Invoke-TestScript $inst @("-Root", $r, "-Remove")
       $cron = ""
       if (Test-Path -LiteralPath $cronStore) { $cron = [System.IO.File]::ReadAllText($cronStore) }
@@ -565,6 +581,8 @@ Test-Run "Scheduler dry-run and Linux cron fake sandbox" {
       $env:PATH = $oldPath
       if ($null -eq $oldStore) { Remove-Item Env:FAKE_CRONTAB_STORE -ErrorAction SilentlyContinue } else { $env:FAKE_CRONTAB_STORE = $oldStore }
       if ($null -eq $oldPwsh) { Remove-Item Env:TASKPILOT_PWSH -ErrorAction SilentlyContinue } else { $env:TASKPILOT_PWSH = $oldPwsh }
+      if ($null -eq $oldXdg) { Remove-Item Env:XDG_CONFIG_HOME -ErrorAction SilentlyContinue } else { $env:XDG_CONFIG_HOME = $oldXdg }
+      if ($null -eq $oldSysLog) { Remove-Item Env:FAKE_SYSTEMD_LOG -ErrorAction SilentlyContinue } else { $env:FAKE_SYSTEMD_LOG = $oldSysLog }
     }
   } else {
     Test-Ok ($res.StdOut -match "<Command>wscript.exe</Command>") "scheduler dry-run XML includes hidden wscript task action"

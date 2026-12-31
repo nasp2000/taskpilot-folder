@@ -63,6 +63,9 @@ param(
   [switch]$Web,
   [switch]$NoWeb,
   [switch]$WebOnly,
+  [switch]$Runner,
+  [switch]$NoRunner,
+  [switch]$RunnerOnly,
   [int]$WebPort = 8098,
   [string]$WebUser = $env:TASKPILOT_WEB_USER,
   [string]$WebPass = $env:TASKPILOT_WEB_PASS,
@@ -81,6 +84,7 @@ $runnerVbs = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/Run-
 $webScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/TaskPilot-Web.ps1"))
 $updateToolsScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/Update-TaskPilotTools.ps1"))
 $updateSelfScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/Update-TaskPilot.ps1"))
+$runnerScript = [System.IO.Path]::GetFullPath((Join-Path $Root "System/scripts/TaskPilot-Runner.ps1"))
 if ([string]::IsNullOrWhiteSpace($TaskName)) {
   if ($Awake) { $TaskName = "TaskPilot-Awake" } else { $TaskName = "TaskPilot-Watch" }
 }
@@ -544,6 +548,150 @@ function Remove-WebBoot {
   return $existed
 }
 
+function Get-RunnerUnitPath {
+  $base = $env:XDG_CONFIG_HOME
+  if ([string]::IsNullOrWhiteSpace($base)) { $base = Join-Path $env:HOME ".config" }
+  return (Join-Path $base "systemd/user/taskpilot-runner.service")
+}
+function Test-RunnerServiceInstalled {
+  if ($onWindows) {
+    try { $null = & schtasks.exe /Query /TN "TaskPilot-Runner" 2>&1; return ($LASTEXITCODE -eq 0) } catch { return $false }
+  }
+  return (Test-Path -LiteralPath (Get-RunnerUnitPath) -PathType Leaf)
+}
+function Get-RunnerTaskXml {
+  $user = [System.Security.SecurityElement]::Escape((Get-CurrentUser))
+  $desc = "TaskPilot CLI agent runner (OpenCode etc): hidden loop every 60s while logged on."
+  $argsText = '//Nologo "' + $runnerVbs + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $runnerScript + '" -Root "' + $Root + '" -Loop -IntervalSeconds 60'
+  $argsX = [System.Security.SecurityElement]::Escape($argsText)
+  return @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>$desc</Description></RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>$user</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>$user</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>3</Count>
+    </RestartOnFailure>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>wscript.exe</Command>
+      <Arguments>$argsX</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"@
+}
+function Install-RunnerService {
+  if ($onWindows) {
+    if (-not (Test-Path -LiteralPath $runnerScript -PathType Leaf)) { throw "TaskPilot-Runner.ps1 missing: $runnerScript" }
+    $xml = Get-RunnerTaskXml
+    $tmp = Join-Path $env:TEMP ("taskpilot-runner-" + [Guid]::NewGuid().ToString("N") + ".xml")
+    [System.IO.File]::WriteAllText($tmp, $xml, [System.Text.Encoding]::Unicode)
+    try {
+      $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+      $null = & schtasks.exe /End /TN "TaskPilot-Runner" 2>&1
+      $out = & schtasks.exe /Create /TN "TaskPilot-Runner" /XML $tmp /F 2>&1 | Out-String
+      $code = $LASTEXITCODE
+      $ErrorActionPreference = $oldPref
+      if ($code -ne 0) { throw ("schtasks /Create TaskPilot-Runner failed: " + $out.Trim()) }
+      $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+      $null = & schtasks.exe /Run /TN "TaskPilot-Runner" 2>&1
+      $ErrorActionPreference = $oldPref
+      return @{ Ok = $true; Mode = 'TaskScheduler'; Detail = 'TaskPilot-Runner (hidden loop 60s at logon)' }
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+  }
+  $sc = Get-Command systemctl -ErrorAction SilentlyContinue
+  if ($null -eq $sc) { throw "systemctl not found: cannot install the runner service" }
+  if (-not (Test-Path -LiteralPath $runnerScript -PathType Leaf)) { throw "TaskPilot-Runner.ps1 missing: $runnerScript" }
+  $pwshPath = Get-LinuxPwshPath
+  $unitPath = Get-RunnerUnitPath
+  $unitDir = [System.IO.Path]::GetDirectoryName($unitPath)
+  if (-not (Test-Path -LiteralPath $unitDir)) { [void](New-Item -ItemType Directory -Force -Path $unitDir) }
+  $exec = (Quote-SystemdArg $pwshPath) + ' -NoProfile -File ' + (Quote-SystemdArg $runnerScript) + ' -Root ' + (Quote-SystemdArg $Root) + ' -Loop -IntervalSeconds 60'
+  $unit = @"
+[Unit]
+Description=TaskPilot CLI agent runner (OpenCode etc, hidden loop 60s)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$(Format-SystemdPath $Root)
+ExecStart=$exec
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+"@
+  [System.IO.File]::WriteAllText($unitPath, ($unit + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+  $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  $out1 = & $sc.Source --user daemon-reload 2>&1 | Out-String
+  $out2 = & $sc.Source --user enable taskpilot-runner.service 2>&1 | Out-String
+  $out3 = & $sc.Source --user restart taskpilot-runner.service 2>&1 | Out-String
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = $oldPref
+  if ($code -ne 0) { throw ("systemctl --user failed: " + (($out1 + ' ' + $out2 + ' ' + $out3).Trim() -replace '\s+', ' ')) }
+  return @{ Ok = $true; Mode = 'systemd'; Unit = $unitPath; Detail = 'taskpilot-runner.service (enabled, restart on failure, loop 60s)' }
+}
+function Remove-RunnerService {
+  if ($onWindows) {
+    $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $null = & schtasks.exe /End /TN "TaskPilot-Runner" 2>&1
+    $null = & schtasks.exe /Delete /TN "TaskPilot-Runner" /F 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $oldPref
+    return ($code -eq 0)
+  }
+  $unitPath = Get-RunnerUnitPath
+  $existed = Test-Path -LiteralPath $unitPath -PathType Leaf
+  $sc = Get-Command systemctl -ErrorAction SilentlyContinue
+  if ($null -ne $sc) {
+    $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $null = & $sc.Source --user disable --now taskpilot-runner.service 2>&1
+    $ErrorActionPreference = $oldPref
+  }
+  if ($existed) { Remove-Item -LiteralPath $unitPath -Force -ErrorAction SilentlyContinue }
+  if ($null -ne $sc) {
+    $oldPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $null = & $sc.Source --user daemon-reload 2>&1
+    $ErrorActionPreference = $oldPref
+  }
+  return $existed
+}
+
 function Get-NextSunday4am([datetime]$Now) {
   $d = $Now.Date
   $add = (0 - [int]$d.DayOfWeek + 7) % 7
@@ -789,10 +937,29 @@ if ($Status) {
   Write-Output ("WebPort=" + $WebPort)
   Write-Output ("ToolsUpdateInstalled=" + $(if (Test-ToolsUpdateInstalled) { "true" } else { "false" }))
   Write-Output ("SelfUpdateInstalled=" + $(if (Test-SelfUpdateInstalled) { "true" } else { "false" }))
+  Write-Output ("RunnerInstalled=" + $(if (Test-RunnerServiceInstalled) { "true" } else { "false" }))
   return
 }
 
 # ---------- Remove ----------
+if ($NoRunner) {
+  if ($DryRun) { Write-Output "WouldRemoveRunner=true"; return }
+  try {
+    $rr = Remove-RunnerService
+    Write-Output ("RunnerRemoved=" + $(if ($rr) { "true" } else { "false" }))
+    if (-not $rr) { Write-Output "TaskNotInstalled=TaskPilot-Runner" }
+  } catch { Write-Output ("RunnerError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+  return
+}
+if ($RunnerOnly) {
+  if ($DryRun) { Write-Output "WouldInstallRunner=true"; return }
+  if (-not $Runner) { Write-Output "RunnerOnly requires -Runner"; $global:LASTEXITCODE = 1; return }
+  try {
+    $rr = Install-RunnerService
+    Write-Output ("RunnerInstalled=true"); Write-Output ("RunnerMode=" + $rr.Mode); Write-Output ("RunnerDetail=" + $rr.Detail)
+  } catch { Write-Output ("RunnerError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+  return
+}
 if ($NoWeb) {
   if ($DryRun) { Write-Output ("WouldRemoveWeb=true"); Write-Output ("WebPort=" + $WebPort); return }
   try {
@@ -845,6 +1012,9 @@ if ($Remove) {
       try { if (Remove-SelfUpdateSchedule) { Write-Output "SelfUpdateRemoved=true" } } catch { }
     } catch { Write-Output ("RemoveTaskError=" + $_.Exception.Message) }
   }
+  if (-not $DryRun) {
+    try { if (Remove-RunnerService) { Write-Output "RunnerRemoved=true" } } catch { }
+  }
   Remove-StartupShortcut $DryRun.IsPresent
   return
 }
@@ -881,6 +1051,7 @@ if ($DryRun) {
   Write-Output ("StartupFallback=" + $startupLnk)
   if ($Web) { Write-Output ("WebPort=" + $WebPort); Write-Output "WouldInstallWeb=true" }
   if (-not $Awake) { Write-Output "WouldInstallToolsUpdate=true"; Write-Output "WouldInstallSelfUpdate=true" }
+  if ($Runner -and -not $Awake) { Write-Output "WouldInstallRunner=true" }
   Write-Output "Would register the task below (no changes made):"
   Write-Output $xml
   return
@@ -914,6 +1085,12 @@ if (-not $onWindows) {
         $sr = Install-SelfUpdateSchedule
         if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
       } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+      if ($Runner) {
+        try {
+          $rr = Install-RunnerService
+          Write-Output ("RunnerInstalled=true"); Write-Output ("RunnerMode=" + $rr.Mode); Write-Output ("RunnerDetail=" + $rr.Detail)
+        } catch { Write-Output ("RunnerError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+      }
       if ($Web) {
         try {
           $wr = Install-WebBoot
@@ -967,6 +1144,12 @@ if ($ok) {
       $sr = Install-SelfUpdateSchedule
       if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
     } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+    if ($Runner) {
+      try {
+        $rr = Install-RunnerService
+        Write-Output ("RunnerInstalled=true"); Write-Output ("RunnerMode=" + $rr.Mode); Write-Output ("RunnerDetail=" + $rr.Detail)
+      } catch { Write-Output ("RunnerError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+    }
   }
   if ($Web -and -not $Awake) {
     try {

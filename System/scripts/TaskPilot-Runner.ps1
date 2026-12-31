@@ -225,6 +225,8 @@ function Invoke-RunnerTask($Task, $Agent) {
     [Console]::Out.WriteLine("TaskPilot-Runner: would run " + $id + " with " + $agentName + $(if ($model) { ' (model ' + $model + ')' } else { '' }) + " via " + $exe)
     return $false
   }
+  $cancelFile = Join-Path (Join-Path (Join-Path $Root "System") "state") ("cancel-" + $id + ".txt")
+  if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
   $claim = Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerClaim -Context @{ id = $id; agentName = $agentName; model = $model }
   $script:RunnerRunsToday = [int]$script:RunnerRunsToday + 1
   $started = Get-Date
@@ -236,8 +238,6 @@ function Invoke-RunnerTask($Task, $Agent) {
   }
   if ($timeoutSec -le 0) { $timeoutSec = 1800 }
   $envVars = @{ TASKPILOT_TASK_ID = $id; TASKPILOT_ROOT = $Root; TASKPILOT_AGENT = $agentId }
-  $cancelFile = Join-Path (Join-Path (Join-Path $Root "System") "state") ("cancel-" + $id + ".txt")
-  if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
   $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argList -WorkingDirectory $Root -TimeoutSeconds $timeoutSec -Environment $envVars -CancelFile $cancelFile
   if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
   $logDir = Join-Path (Join-Path (Join-Path $Root "System") "logs") "runs"
@@ -315,12 +315,17 @@ if ($ListModels) {
 }
 
 Initialize-RunnerPolicy
-$mutex = New-Object System.Threading.Mutex($false, 'Local\TaskPilotRunner')
-$locked = $false
-try { $locked = $mutex.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
-if (-not $locked) {
-  if (-not $DryRun) { Write-Output "TaskPilot-Runner: another runner is active" }
-  exit 0
+function Invoke-RunnerGuarded([scriptblock]$Action) {
+  $m = New-Object System.Threading.Mutex($false, 'Local\TaskPilotRunner')
+  $locked = $false
+  try { $locked = $m.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
+  if (-not $locked) {
+    if (-not $DryRun) { [Console]::Out.WriteLine("TaskPilot-Runner: another runner is active") }
+    try { $m.Dispose() } catch { }
+    return $false
+  }
+  try { & $Action } finally { try { $m.ReleaseMutex() } catch { }; try { $m.Dispose() } catch { } }
+  return $true
 }
 try {
   $onePass = {
@@ -362,16 +367,13 @@ try {
   }
   if ($Loop -and -not $Once) {
     while ($true) {
-      try { & $onePass | Out-Null } catch { Write-RunnerLog ("- " + (Get-RunnerNowText) + " | ERROR " + $_.Exception.Message); [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: " + $_.Exception.Message) }
+      try { [void](Invoke-RunnerGuarded { & $onePass | Out-Null }) } catch { Write-RunnerLog ("- " + (Get-RunnerNowText) + " | ERROR " + $_.Exception.Message); [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: " + $_.Exception.Message) }
       Start-Sleep -Seconds ([Math]::Max(5, $IntervalSeconds))
     }
   } else {
-    & $onePass
+    [void](Invoke-RunnerGuarded { & $onePass })
   }
 } catch {
   [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: " + $_.Exception.Message)
   exit 1
-} finally {
-  try { $mutex.ReleaseMutex() } catch { }
-  try { $mutex.Dispose() } catch { }
 }

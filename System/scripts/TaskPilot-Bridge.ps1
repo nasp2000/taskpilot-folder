@@ -251,7 +251,7 @@ function Invoke-WatchNow {
 function Select-InstallerLines([string[]]$Lines) {
   $out = @()
   foreach ($ln in $Lines) {
-    if ($ln -match '^(TaskName|EveryMinutes|Installed|Mode|StartupShortcut|StartupShortcutError|StartupArgs|Startup=|StartupError|StartupScript|StartupShortcut=|TaskSchedulerError|TaskNotInstalled|Removed|WouldRemove|WatchInstalled|AwakeInstalled|WatchStartup|AwakeStartup|Windows|Scheduler|CronSchedule|CronInstalled|CronCommand|CronBootCommand|CronError|WebInstalled|WebPort|WebMode|WebDetail|WebError|WebRemoved|WebUnit|WouldInstallWeb|WouldRemoveWeb|SelfUpdateInstalled|SelfUpdateError|SelfUpdateRemoved|WouldInstallSelfUpdate|Kind|Script|WatchScript|Interval)=') {
+    if ($ln -match '^(TaskName|EveryMinutes|Installed|Mode|StartupShortcut|StartupShortcutError|StartupArgs|Startup=|StartupError|StartupScript|StartupShortcut=|TaskSchedulerError|TaskNotInstalled|Removed|WouldRemove|WatchInstalled|AwakeInstalled|WatchStartup|AwakeStartup|Windows|Scheduler|CronSchedule|CronInstalled|CronCommand|CronBootCommand|CronError|WebInstalled|WebPort|WebMode|WebDetail|WebError|WebRemoved|WebUnit|WouldInstallWeb|WouldRemoveWeb|SelfUpdateInstalled|SelfUpdateError|SelfUpdateRemoved|WouldInstallSelfUpdate|RunnerInstalled|RunnerMode|RunnerDetail|RunnerRemoved|RunnerError|WouldInstallRunner|WouldRemoveRunner|Kind|Script|WatchScript|Interval)=') {
       $out += $ln
     }
   }
@@ -485,6 +485,8 @@ function Handle-Request($Stream, $Req) {
     if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "webUser") { $webUser = [string]$reqObj.webUser }
     if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "webPass") { $webPass = [string]$reqObj.webPass }
     if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "webPassHash") { $webPassHash = [string]$reqObj.webPassHash }
+    $wantRunner = $false
+    if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "runner") { $wantRunner = [bool]$reqObj.runner }
 
     $raw = @()
     if ($wantScheduler) {
@@ -514,6 +516,15 @@ function Handle-Request($Stream, $Req) {
         $raw += Invoke-Installer $a
       }
     }
+    if ($wantRunner) {
+      $a = @{ Root = $Root; Runner = $true; RunnerOnly = $true }
+      if ($SchedulerDryRun) { $a["DryRun"] = $true }
+      $raw += Invoke-Installer $a
+    } else {
+      $a = @{ Root = $Root; NoRunner = $true }
+      if ($SchedulerDryRun) { $a["DryRun"] = $true }
+      $raw += Invoke-Installer $a
+    }
     if ($wantAwake) {
       $a = @{ Root = $Root; Awake = $true }
       if ($SchedulerDryRun) { $a["DryRun"] = $true }
@@ -530,6 +541,7 @@ function Handle-Request($Stream, $Req) {
       scheduler = $wantScheduler
       keepAwake = $wantAwake
       web = $wantWeb
+      runner = $wantRunner
       lines = $lines
       schedulerStatus = Get-StatusObject
     }
