@@ -765,6 +765,15 @@ function Get-TaskPilotHistory([string]$Root) {
   try { $us = Join-Path $stateDir "update-state.json"; if (Test-Path -LiteralPath $us -PathType Leaf) { $health.update = (Read-TaskPilotUtf8 $us | ConvertFrom-Json) } } catch { }
   $res.health = $health
   $res.localBackups = @(Get-TaskPilotLocalBackups $Root)
+  $res.notifications = @()
+  try {
+    $np = Join-Path (Join-Path (Join-Path (Join-Path $Root "System") "state") "hermes") "notifications.jsonl"
+    if (Test-Path -LiteralPath $np -PathType Leaf) {
+      $allN = @([System.IO.File]::ReadAllLines($np, [System.Text.Encoding]::UTF8) | Where-Object { $_.Trim() } | Select-Object -Last 20)
+      [array]::Reverse($allN)
+      foreach ($nl in $allN) { try { $nj = $nl | ConvertFrom-Json; $res.notifications += [ordered]@{ at = [string]$nj.at; event = [string]$nj.event; taskId = [string]$nj.taskId; title = [string]$nj.title; message = [string]$nj.message } } catch { } }
+    }
+  } catch { }
   $archDir = Join-Path (Join-Path $Root "System") "Archive"
   foreach ($kind in @("sync-backups","update-backups")) {
     $bd = Join-Path $archDir $kind

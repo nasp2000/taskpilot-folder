@@ -335,6 +335,16 @@ function Invoke-RunnerTask($Task, $Agent) {
       $au = Get-TaskPilotProp (Get-TaskPilotProp $wb.Data 'settings' $null) 'automation' $null
       $wu = [string](Get-TaskPilotProp $au 'webhookUrl' '')
       if ($wu -match '^https?://') { Invoke-RestMethod -Uri $wu -Method Post -ContentType 'application/json' -Body $nrec -TimeoutSec 8 -UseBasicParsing | Out-Null }
+      $tgFile = [string](Get-TaskPilotProp $au 'telegramTokenFile' '')
+      $tgChat = [string](Get-TaskPilotProp $au 'telegramChatId' '')
+      if ($tgFile -and $tgChat -and (Test-Path -LiteralPath $tgFile -PathType Leaf)) {
+        $tgTok = (Read-TaskPilotUtf8 $tgFile).Trim()
+        if ($tgTok) {
+          $tgText = "TaskPilot " + $evt + " " + $id + " - " + [string](Get-TaskPilotProp $Task 'title' '') + "`n" + $lastMsg
+          $tgBody = @{ chat_id = $tgChat; text = $tgText } | ConvertTo-Json -Compress
+          Invoke-RestMethod -Uri ("https://api.telegram.org/bot" + $tgTok + "/sendMessage") -Method Post -ContentType "application/json" -Body $tgBody -TimeoutSec 8 -UseBasicParsing | Out-Null
+        }
+      }
     } catch { }
   } catch { }
   Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | " + $newState + " | " + $lastMsg + " | " + $logRel)
