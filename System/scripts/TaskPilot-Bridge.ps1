@@ -50,6 +50,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "TaskPilot-Core.ps1")
+. (Join-Path $PSScriptRoot "TaskPilot-Models.ps1")
 if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 }
@@ -318,6 +319,11 @@ function Handle-Request($Stream, $Req) {
       Start-TaskPilotRunnerBackground $Root $tid
       Send-Json $Stream 200 @{ ok = $true; started = $true }
     } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/models") {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-Json $Stream 200 (Get-TaskPilotModelsReport $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
   if ($path -eq "/api/update/status") {

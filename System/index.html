@@ -66,6 +66,20 @@
   .sub { margin: 8px 0 0; color: #fff; font-size: 18px; line-height: 1.3; font-weight: 750; letter-spacing: .01em; }
   .head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
   #btn-schedule { margin-left: auto; }
+  #btn-models:not(.hidden) { margin-left: auto; }
+  #btn-models:not(.hidden) + #btn-schedule { margin-left: 0; }
+  .models-wrap { padding: 14px 20px 18px; display: grid; gap: 12px; }
+  .models-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .models-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 20px; align-items: start; }
+  .models-col { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .model-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--surface); }
+  .model-card > summary { cursor: pointer; font-weight: 700; font-size: 14.5px; list-style: none; }
+  .model-card > summary::-webkit-details-marker { display: none; }
+  .model-card > summary::before { content: "▸"; margin-right: 7px; font-weight: 400; color: var(--muted); }
+  .model-card[open] > summary::before { content: "▾"; }
+  .model-lines { margin-top: 8px; display: grid; gap: 4px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .model-lines .k { color: var(--muted); }
+  .model-lines .v { color: var(--ink); }
   .dirty {
     display: inline-flex; align-items: center; gap: 6px; background: #fde9a9; color: #4a3800;
     font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
@@ -413,8 +427,9 @@
     h1 { font-size: 21px; }
     .head-actions { width: 100%; }
     .head-actions .btn { flex: 1 1 auto; }
-    #btn-schedule { margin-left: 0; }
+    #btn-schedule, #btn-models:not(.hidden) { margin-left: 0; }
     #sched-form { grid-template-columns: 1fr; }
+    .models-cols { grid-template-columns: 1fr; }
     .task { padding: 14px 14px 10px; }
     .icon-btn { width: 34px; height: 34px; }
     .btn.sm { min-height: 34px; }
@@ -459,6 +474,7 @@
       <button id="btn-new" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>New request</button>
       <button id="btn-prompt" class="btn on-dark" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg>Copy prompt</button>
       <button id="btn-reload" class="btn on-dark" type="button"><svg class="ic" aria-hidden="true"><use href="#i-reload"></use></svg>Reload</button>
+      <button id="btn-models" class="btn on-dark hidden" type="button" title="Models and fallback">Models &amp; fallback</button>
       <button id="btn-schedule" class="btn on-dark" type="button" title="TaskPilot settings">Settings</button>
     </div>
   </div>
@@ -782,6 +798,20 @@
       <button type="submit" class="btn primary">Save settings</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="models-dlg" aria-labelledby="models-title">
+  <div class="dlg-head">
+    <h2 id="models-title">Models &amp; fallback</h2>
+    <button type="button" class="dlg-x" id="models-x" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
+  </div>
+  <div class="models-wrap">
+    <div class="models-toolbar">
+      <button type="button" class="btn sm primary" id="btn-models-refresh">Refresh lists</button>
+      <span class="hint" id="models-note">Lists generated from the model policy files; shown only when OpenCode and Hermes are installed.</span>
+    </div>
+    <div id="models-body" class="models-cols"></div>
+  </div>
 </dialog>
 
 <dialog id="img-dlg" aria-label="Task image">
@@ -2998,6 +3028,14 @@
       .finally(function () { if (bc) bc.disabled = false; if (bn) bn.disabled = false; });
   }
   $('#btn-update-now').addEventListener('click', function () { runSelfUpdate(false); });
+  $('#btn-models').addEventListener('click', function () {
+    if (!modelsReport || !modelsReport.available) return;
+    renderModels(modelsReport);
+    $('#models-dlg').showModal();
+    loadModels(false);
+  });
+  $('#btn-models-refresh').addEventListener('click', function () { loadModels(true); });
+  $('#models-x').addEventListener('click', function () { $('#models-dlg').close(); });
   $('#s-updates').addEventListener('change', function () {
     syncUpdateControls();
     if (this.checked) toast('Warning: local changes you made to TaskPilot are lost on update.');
@@ -3242,6 +3280,41 @@
       return false;
     }
   }
+  var modelsReport = null;
+  function modelLine(k, v) {
+    var val = (v === undefined || v === null || String(v).trim() === '') ? '—' : String(v);
+    return '<div><span class="k">' + esc(k) + ':</span> <span class="v">' + esc(val) + '</span></div>';
+  }
+  function renderModels(d) {
+    var body = $('#models-body'); if (!body) return;
+    if (!d || !d.available) { body.innerHTML = '<div class="empty">' + esc((d && d.reason) || 'OpenCode and Hermes are required to show models and fallback.') + '</div>'; return; }
+    var op = d.opencode || {}; var hb = d.hermes || {}; var fl = d.freeLlms || {};
+    var opHtml = '<details class="model-card" open><summary>OpenCode LLMs</summary><div class="model-lines">' +
+      modelLine('models', (op.count || 0) + ' · ' + (op.updated || '')) +
+      modelLine('Go', op.go) + modelLine('Free', op.free) + modelLine('recommended', op.recommended) + modelLine('most used', op.mostUsed) +
+      '</div></details>';
+    var hbHtml = '<details class="model-card" open><summary>Hermes fallback</summary><div class="model-lines">' +
+      modelLine('models', (hb.count || 0) + ' · ' + (hb.updated || '')) +
+      modelLine('OpenCode chain', hb.go) +
+      (Array.isArray(hb.highlights) ? hb.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '') +
+      '</div></details>';
+    var flHtml = '<details class="model-card" open><summary>Free LLMs</summary><div class="model-lines">' +
+      modelLine('models', (fl.count || 0) + ' free · ' + (fl.updated || '')) +
+      (Array.isArray(fl.highlights) ? fl.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '') +
+      '</div></details>';
+    body.innerHTML = '<div class="models-col">' + opHtml + flHtml + '</div><div class="models-col">' + hbHtml + '</div>';
+  }
+  async function loadModels(announce) {
+    if (!bridgeMode) { $('#btn-models').classList.add('hidden'); return; }
+    try {
+      var r = await bridgeRequest('/api/models');
+      if (!r.data || !r.data.ok) { $('#btn-models').classList.add('hidden'); return; }
+      modelsReport = r.data;
+      $('#btn-models').classList.toggle('hidden', !modelsReport.available);
+      if (modelsReport.available) renderModels(modelsReport);
+      if (announce) toast(modelsReport.available ? 'Models and fallback lists refreshed.' : (modelsReport.reason || 'OpenCode and Hermes are required.'));
+    } catch (e) { if (announce) toast('Models refresh failed: ' + (e && e.message ? e.message : String(e))); }
+  }
   async function initBridge() {
     var networkPage = !!window.__TASKPILOT_NETWORK__;
     if (location.protocol !== 'http:' && location.protocol !== 'https:') { updateAutoSaveUI(); return; }
@@ -3257,6 +3330,7 @@
       } catch (e) { /* fall back to the page copy until the first save */ }
       if (lastBridgeBlock === null) lastBridgeBlock = taskBlockText(ORIGINAL_HTML);
       updateAutoSaveUI();
+      loadModels(false);
       if (bridgeNetwork) {
         applyHostUI();
       } else {

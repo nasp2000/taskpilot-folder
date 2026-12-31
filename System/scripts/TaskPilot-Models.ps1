@@ -274,3 +274,120 @@ function Get-TaskPilotBriefSimilarity([string]$NewText, [string]$OldText) {
   if (($ta.Count + $tb.Count) -eq 0) { return 0.0 }
   return [Math]::Round((2.0 * $inter) / ($ta.Count + $tb.Count), 3)
 }
+
+function Update-TaskPilotModelFiles([string]$Root) {
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $srcFile = Join-Path $dir "models-source.txt"
+  if (-not (Test-Path -LiteralPath $srcFile -PathType Leaf)) { return }
+  $src = ""
+  try { $src = (Read-TaskPilotUtf8 $srcFile).Trim() } catch { $src = "" }
+  if (-not $src) { return }
+  $modelDir = Join-Path $src "modelos"
+  if (-not (Test-Path -LiteralPath $modelDir -PathType Container)) { return }
+  foreach ($n in @("opencode_llms.md","hermes_fallback.md","free_llm.md")) {
+    $f = Join-Path $modelDir $n
+    if (Test-Path -LiteralPath $f -PathType Leaf) { Copy-Item -LiteralPath $f -Destination (Join-Path $dir $n) -Force }
+  }
+}
+function Test-TaskPilotHermesInstalled {
+  try {
+    if ($env:HERMES_HOME -and (Test-Path -LiteralPath $env:HERMES_HOME -PathType Container)) { return $true }
+    $uhome = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { $HOME }
+    $hh = Join-Path $uhome ".hermes"
+    if (Test-Path -LiteralPath (Join-Path $hh "cron/jobs.json") -PathType Leaf) { return $true }
+    if (Test-Path -LiteralPath (Join-Path $hh "hermes-agent") -PathType Container) { return $true }
+    if (Test-Path -LiteralPath (Join-Path $hh "config.yaml") -PathType Leaf) { return $true }
+    $cmd = Get-Command hermes -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd) { return $true }
+  } catch { }
+  return $false
+}
+function Get-TaskPilotMdModels([string]$Path, [string]$Kind) {
+  $res = [ordered]@{ found = $false; count = 0; updated = ""; go = ""; free = ""; recommended = ""; mostUsed = ""; selected = @(); highlights = @(); title = "" }
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $res }
+  $res.found = $true
+  $res.updated = (Get-Item -LiteralPath $Path).LastWriteTime.ToString("dd-MM HH:mm", [System.Globalization.CultureInfo]::InvariantCulture)
+  $lines = @([System.IO.File]::ReadAllLines($Path, [System.Text.Encoding]::UTF8))
+  $res.title = if ($lines.Count -gt 0) { $lines[0].TrimStart('#').Trim() } else { "" }
+  $section = ""; $go = @(); $free = @(); $hermesRows = @(); $goSel = @(); $freeSel = @(); $items = @(); $highlights = @()
+  foreach ($line in $lines) {
+    $t = $line.Trim()
+    if ($Kind -eq "free") {
+      if ($t -match '^\*\*Resumo:\s*([0-9]+)\s+modelos free') { $res.count = [int]$Matches[1] }
+      if ($t -match '^\|\s*\*\*Total free\*\*\s*\|\s*([^|]+)\|') { $highlights += ("total free: " + $Matches[1].Trim()) }
+      if ($t -match '^\|\s*\*\*Por provider\*\*\s*\|\s*([^|]+)\|') { $highlights += ("providers: " + $Matches[1].Trim()) }
+      if ($t -match '^\|\s*\*\*Mais usados\*\*\s*\|\s*([^|]+)\|') { $highlights += ("most used: " + $Matches[1].Trim()) }
+      if ($t -match '^\|\s*`?([^|`]+?)`?\s*\|\s*([0-9.]+)s\s*\|') { $items += [pscustomobject]@{ Name = $Matches[1].Trim(); Sec = [double]$Matches[2] } }
+      continue
+    }
+    $h = [regex]::Match($t, '^##\s+(.*)$')
+    if ($h.Success) {
+      $ht = $h.Groups[1].Value.Trim().ToLowerInvariant()
+      if ($ht -match 'destaques') { $section = "highlights" }
+      elseif ($ht -match '^go\b') { $section = "go" }
+      elseif ($ht -match '^free\b') { $section = "free" }
+      elseif ($Kind -eq "hermes") { $section = "hermes" }
+      else { $section = "" }
+      continue
+    }
+    if (-not $t.StartsWith("|")) { continue }
+    $cells = @($t.Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+    if ($Kind -eq "opencode" -and $section -eq "highlights" -and $cells.Count -ge 2) {
+      if ($cells[0] -match 'Mais usados') { $res.mostUsed = $cells[1] }
+      continue
+    }
+    if ($Kind -eq "hermes" -and $section -eq "highlights" -and $cells.Count -ge 2) {
+      if ($cells[0] -match 'Principal') { $res.highlights += ("principal: " + $cells[1]) }
+      elseif ($cells[0] -match 'Fallbacks') { $res.highlights += ("fallbacks: " + $cells[1]) }
+      elseif ($cells[0] -match 'Total') { $res.highlights += ("total: " + $cells[1]) }
+      continue
+    }
+    if ($cells.Count -lt 4) { continue }
+    if ($cells[0] -notmatch '^(\d+|-)$') { continue }
+    $sel = 0; if ($cells[0] -match '^\d+$') { $sel = [int]$cells[0] }
+    $name = $cells[2]; $id = $cells[3].Trim('`')
+    if (-not $id -or $id -match '\s') { continue }
+    if ($Kind -eq "opencode") {
+      if ($section -eq "go") { $res.count++; if ($sel -gt 0) { $goSel += [pscustomobject]@{ Sel = $sel; Name = $name } } }
+      elseif ($section -eq "free") { $res.count++; if ($sel -gt 0) { $freeSel += [pscustomobject]@{ Sel = $sel; Name = $name } } }
+    } elseif ($Kind -eq "hermes") {
+      if ($section -eq "hermes") { $res.count++; if ($sel -gt 0) { $hermesRows += [pscustomobject]@{ Sel = $sel; Name = $name; Cfg = if ($cells.Count -gt 4) { $cells[4] } else { "" } } } }
+    }
+  }
+  if ($Kind -eq "opencode") {
+    $gs = @($goSel | Sort-Object Sel); $fs = @($freeSel | Sort-Object Sel)
+    $res.go = (($gs | ForEach-Object { ([string]$_.Sel + "=" + $_.Name) }) -join ", ")
+    $res.free = (($fs | ForEach-Object { ([string]$_.Sel + "=" + $_.Name) }) -join ", ")
+    $star = ($gs | Where-Object { $_.Name -match '★' } | Select-Object -First 1)
+    if ($star) { $res.recommended = ($star.Name -replace '\s*★\s*','').Trim() }
+    elseif ($gs.Count -gt 0) { $res.recommended = (($gs | Select-Object -Last 1).Name -replace '\s*★\s*','').Trim() }
+    foreach ($x in $gs) { $res.selected += ([string]$x.Sel + "=" + ($x.Name -replace '\s*★\s*','')) }
+    foreach ($x in $fs) { $res.selected += ([string]$x.Sel + "=" + ($x.Name -replace '\s*★\s*','')) }
+  } elseif ($Kind -eq "hermes") {
+    $hs = @($hermesRows | Sort-Object Sel)
+    $res.selected = @($hs | ForEach-Object { ([string]$_.Sel + "=" + ($_.Name -replace '\s*★\s*','')) })
+    $res.go = ($res.selected -join ", ")
+    if ($hs.Count -gt 0) { $res.recommended = ($hs[0].Name -replace '\s*★\s*','').Trim() }
+  } elseif ($Kind -eq "free") {
+    if ($items.Count -gt 0) { $fast = ($items | Sort-Object Sec | Select-Object -First 1); $highlights += ("fastest: " + $fast.Name + " (" + [string]$fast.Sec + "s)") }
+    $res.highlights = @($highlights)
+  }
+  return $res
+}
+function Get-TaskPilotModelsReport([string]$Root) {
+  Update-TaskPilotModelFiles $Root
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $agent = Get-TaskPilotAgent $Root "opencode"
+  $opencodeExe = if ($null -ne $agent) { Find-TaskPilotAgentCommand $Root $agent } else { $null }
+  $hermesOn = Test-TaskPilotHermesInstalled
+  $available = [bool]($opencodeExe -and $hermesOn)
+  $op = Get-TaskPilotMdModels (Join-Path $dir "opencode_llms.md") "opencode"
+  $hb = Get-TaskPilotMdModels (Join-Path $dir "hermes_fallback.md") "hermes"
+  $fl = Get-TaskPilotMdModels (Join-Path $dir "free_llm.md") "free"
+  return [ordered]@{
+    ok = $true; available = $available
+    reason = $(if ($available) { "" } elseif (-not $opencodeExe -and -not $hermesOn) { "OpenCode and Hermes not installed on this host" } elseif (-not $opencodeExe) { "OpenCode not installed on this host" } else { "Hermes not installed on this host" })
+    opencodeFound = [bool]$opencodeExe; hermesFound = [bool]$hermesOn
+    opencode = $op; hermes = $hb; freeLlms = $fl
+  }
+}

@@ -173,7 +173,11 @@ try {
       $modelSrc = Join-Path (Join-Path $src "modelos") "opencode_llms.md"
       if (-not (Test-Path -LiteralPath $modelSrc -PathType Leaf)) { throw ("missing " + $modelSrc) }
       $dir = Get-TaskPilotHermesStateDir $Root
-      Copy-Item -LiteralPath $modelSrc -Destination (Join-Path $dir "opencode_llms.md") -Force
+      foreach ($mn in @("opencode_llms.md","hermes_fallback.md","free_llm.md")) {
+        $mf = Join-Path (Join-Path $src "modelos") $mn
+        if (Test-Path -LiteralPath $mf -PathType Leaf) { Copy-Item -LiteralPath $mf -Destination (Join-Path $dir $mn) -Force }
+      }
+      [System.IO.File]::WriteAllText((Join-Path $dir "models-source.txt"), $src, (New-Object System.Text.UTF8Encoding($false)))
       $holSrc = Join-Path $src "feriados_cn.txt"
       if (Test-Path -LiteralPath $holSrc -PathType Leaf) { Copy-Item -LiteralPath $holSrc -Destination (Join-Path $dir "feriados_cn.txt") -Force }
       $table = Get-TaskPilotModelTable $Root
