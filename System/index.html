@@ -3683,7 +3683,7 @@
       return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + ' · ' + esc(String(x.files || 0)) + ' files</span><button type="button" class="btn sm" data-restore-name="' + esc(x.name) + '" title="Restore this backup">Restore</button></div>';
     }).join('') : '<div class="hint">No local backups yet.</div>';
     body.innerHTML = healthHtml +
-      '<div class="hist-card"><h3>Notifications</h3>' + notifRows + '</div>' +
+      '<div class="hist-card"><h3>Events</h3>' + notifRows + '</div>' +
       '<div class="hist-card"><h3>Local backups</h3>' + localRows + '</div>' +
       '<div class="hist-card"><h3>Board snapshots</h3>' + rows(data.snapshots, 'snapshot', 'No snapshots yet.') + '</div>' +
       '<div class="hist-card"><h3>Handovers</h3>' + rows(data.handovers, 'handover', 'No handovers yet.') + '</div>' +

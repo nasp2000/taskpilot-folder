@@ -14,6 +14,8 @@ Portable, no-admin task folder for **Microsoft 365 Copilot** (or any MCP-capable
 - **Native migration**: `System/scripts/Import-Tarefas.ps1` imports Tarefas `entrada.md` tasks, session links and selected model table into TaskPilot tasks/agents (PowerShell only, `-DryRun`, idempotent).
 - **Review/update/tools**: `requiresReview` → `REVIEW` until **Approve → DONE** / **Reject**; `T<n>.handover.md`; daily [`Update-TaskPilot.ps1`](System/automations/SELF_UPDATE.md) (`nasp2000/taskpilot-folder`; backups `System/Archive/update-backups/`; `-DryRun`); optional tools FreePlots/SolidCraft/Blender via `tools` → `System/Software/` (SHA-256 + `mcp.json`).
 
+**Scope rule:** TaskPilot automates requests/tasks and generates deliverables/software. Agents integrate through one surface — TaskPilot MCP (`System/scripts/TaskPilot-Mcp.ps1 -Mcp`). External integrations (email/IMAP/SMTP, Telegram/Teams/Slack, webhooks, polling, housekeeping) live in the external agent/orchestrator configuration, never in TaskPilot.
+
 ## Quick start
 
 1. Copy `TaskPilot-folder` to OneDrive/SharePoint, local folder, USB or network share.

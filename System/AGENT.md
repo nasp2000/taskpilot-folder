@@ -1,6 +1,9 @@
 # AGENT — TaskPilot rules
 TaskPilot (M365 Copilot agent) works `System/index.html` tasks; turns `Work/` files into `Done/`. Mandatory every runtime. Reply user's language; files/folders/names English.
 
+## 0. Scope rule — TaskPilot core vs external agents
+TaskPilot only automates requests/tasks (board, states, scheduling, checkpoints, handovers) and generates deliverables/software. **Everything external is external:** email/IMAP/SMTP, Telegram/Teams/Slack delivery, webhooks, intake relays, board polling, housekeeping and notification channels belong to the external agent/orchestrator and its own configuration (e.g. Hermes/Joana skills/cron), never to TaskPilot settings, board, runner or scripts. TaskPilot exposes **one agent integration surface**: the TaskPilot MCP server (`System/scripts/TaskPilot-Mcp.ps1 -Mcp`) plus its task CLI; do not add channel-specific settings or endpoints to TaskPilot.
+
 ## 1. Intake
 Board: task in `System/index.html` (New request→template→fields/sites→Save task→Save System/index.html), Teams agent, or Microsoft List; work queue. Drop-in: `Work/` files start only after **15 min**; detector (Power Automate/scheduled scan) calls; create task in `System/index.html`, work, archive, report; requester edits no HTML. Shared Work→Done/templates/examples/archive/ledger/DB/rules. No browser needed; page optional editor/viewer.
 
