@@ -224,6 +224,22 @@ function Handle-WebRequest($Stream, $Req) {
     } catch { Send-WebJson $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/history") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-WebJson $Stream 200 (Get-TaskPilotHistory $Root) } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/history-file") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $ho = if ($body) { $body | ConvertFrom-Json } else { $null }
+      $hk = if ($ho) { [string]$ho.kind } else { "" }
+      $hr = if ($ho -and $ho.PSObject.Properties.Name -contains "path") { [string]$ho.path } else { "" }
+      $hf = Resolve-TaskPilotHistoryFile $Root $hk $hr
+      Send-WebResponse $Stream 200 "application/octet-stream" ([System.IO.File]::ReadAllBytes($hf.FullName))
+    } catch { Send-WebJson $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/folders") {
     if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try {

@@ -343,6 +343,22 @@ function Handle-Request($Stream, $Req) {
     } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/history") {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-Json $Stream 200 (Get-TaskPilotHistory $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/history-file") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $ho = if ($body) { $body | ConvertFrom-Json } else { $null }
+      $hk = if ($ho) { [string]$ho.kind } else { "" }
+      $hr = if ($ho -and $ho.PSObject.Properties.Name -contains "path") { [string]$ho.path } else { "" }
+      $hf = Resolve-TaskPilotHistoryFile $Root $hk $hr
+      Send-Response $Stream 200 "application/octet-stream" ([System.IO.File]::ReadAllBytes($hf.FullName))
+    } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/folders") {
     if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try {

@@ -718,3 +718,60 @@ function Get-TaskPilotFolderZipBytes([string]$Root, [string]$Kind, [string]$RelP
     return [pscustomobject]@{ Name = (($k + "-" + ($rel -replace '/','-') + ".zip")).TrimStart('-'); Bytes = [System.IO.File]::ReadAllBytes($tmp) }
   } finally { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
 }
+
+function Get-TaskPilotHistory([string]$Root) {
+  $res = [ordered]@{ ok = $true; snapshots = @(); handovers = @(); logs = @(); backups = @() }
+  $snapDir = Join-Path (Join-Path (Join-Path $Root "System") "Archive") "index-snapshots"
+  if (Test-Path -LiteralPath $snapDir -PathType Container) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $snapDir -Filter "*.html" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 30)) {
+      $res.snapshots += [ordered]@{ name = $f.Name; size = [int64]$f.Length; modified = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
+    }
+  }
+  $doneDir = Join-Path $Root "Done"
+  if (Test-Path -LiteralPath $doneDir -PathType Container) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $doneDir -Recurse -Filter "*.handover.md" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 50)) {
+      $rel = $f.FullName.Substring($doneDir.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
+      $res.handovers += [ordered]@{ name = $rel; size = [int64]$f.Length; modified = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
+    }
+  }
+  $logDir = Join-Path (Join-Path $Root "System") "logs"
+  if (Test-Path -LiteralPath $logDir -PathType Container) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $logDir -Recurse -Filter "*.log" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 40)) {
+      $rel = $f.FullName.Substring($logDir.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
+      $res.logs += [ordered]@{ name = $rel; size = [int64]$f.Length; modified = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
+    }
+  }
+  $archDir = Join-Path (Join-Path $Root "System") "Archive"
+  foreach ($kind in @("sync-backups","update-backups")) {
+    $bd = Join-Path $archDir $kind
+    if (Test-Path -LiteralPath $bd -PathType Container) {
+      foreach ($d in @(Get-ChildItem -LiteralPath $bd -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 15)) {
+        $res.backups += [ordered]@{ kind = $kind; name = $d.Name; modified = $d.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
+      }
+    }
+  }
+  return $res
+}
+function Resolve-TaskPilotHistoryFile([string]$Root, [string]$Kind, [string]$Rel) {
+  $k = ([string]$Kind).Trim().ToLowerInvariant()
+  $r = ([string]$Rel).Replace('\','/').Trim().Trim('/')
+  if (-not $r -or $r -match '(^|/)\.\.(/|$)') { throw "invalid history path" }
+  if ($k -eq "snapshot") {
+    if ($r -match '[/\\]' -or -not $r.EndsWith(".html")) { throw "invalid snapshot name" }
+    $base = [System.IO.Path]::GetFullPath((Join-Path (Join-Path (Join-Path $Root "System") "Archive") "index-snapshots"))
+    $target = [System.IO.Path]::GetFullPath((Join-Path $base $r))
+  } elseif ($k -eq "handover") {
+    if (-not $r.EndsWith(".handover.md")) { throw "invalid handover" }
+    $base = [System.IO.Path]::GetFullPath((Join-Path $Root "Done"))
+    $target = [System.IO.Path]::GetFullPath((Join-Path $base $r))
+  } elseif ($k -eq "log") {
+    if (-not $r.EndsWith(".log")) { throw "invalid log" }
+    $base = [System.IO.Path]::GetFullPath((Join-Path (Join-Path $Root "System") "logs"))
+    $target = [System.IO.Path]::GetFullPath((Join-Path $base $r))
+  } else { throw "kind must be snapshot, handover or log" }
+  $baseWithSep = $base.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
+  if (-not $target.StartsWith($baseWithSep, [System.StringComparison]::OrdinalIgnoreCase)) { throw "path outside allowed folder" }
+  if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "file not found" }
+  $fi = Get-Item -LiteralPath $target
+  return [pscustomobject]@{ FullName = $target; Name = $fi.Name; Size = [int64]$fi.Length }
+}

@@ -81,8 +81,22 @@
   .folder-row .fmeta { flex: 0 0 auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
   #btn-schedule { margin-left: auto; }
-  #btn-models:not(.hidden) { margin-left: auto; }
+  #btn-history { margin-left: auto; }
+  #btn-models:not(.hidden) { margin-left: 0; }
   #btn-models:not(.hidden) + #btn-schedule { margin-left: 0; }
+  .search-wrap { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .search-wrap input { width: min(280px, 48vw); padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+  .search-wrap input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(31, 95, 214, .16); }
+  #history-dlg { width: min(920px, calc(100% - 32px)); max-height: min(90vh, 900px); }
+  .hist-wrap { padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .hist-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 18px; align-items: start; }
+  .hist-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); min-width: 0; }
+  .hist-card h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  .hist-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 6px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .hist-row:first-of-type { border-top: 0; }
+  .hist-row:hover { background: var(--accent-soft); }
+  .hist-row .hname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .hist-row .hmeta { flex: 0 0 auto; color: var(--muted); font-size: 11.5px; }
   .go-usage { text-align: right; color: #cfe0ff; font-size: 13px; padding-top: 0; line-height: 1.45; margin-left: auto; }
   .go-usage b { color: #fff; }
   .go-usage .go-warn { color: #ffd479; font-weight: 600; }
@@ -468,8 +482,11 @@
     h1 { font-size: 21px; }
     .head-actions { width: 100%; }
     .head-actions .btn { flex: 1 1 auto; }
-    #btn-schedule, #btn-models:not(.hidden) { margin-left: 0; }
+    #btn-schedule, #btn-models:not(.hidden), #btn-history { margin-left: 0; }
     #sched-form { grid-template-columns: 1fr; }
+    .hist-grid { grid-template-columns: 1fr; }
+    .search-wrap { margin-left: 0; width: 100%; }
+    .search-wrap input { width: 100%; }
     .models-cols { grid-template-columns: 1fr; }
     .task { padding: 14px 14px 10px; }
     .icon-btn { width: 34px; height: 34px; }
@@ -516,6 +533,7 @@
       <button id="btn-new" class="btn primary" type="button" title="Create a new task request"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>New request</button>
       <button id="btn-prompt" class="btn on-dark" type="button" title="Copy a ready-to-paste prompt for an agent: rules, schedule and queued tasks"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg>Copy prompt</button>
       <button id="btn-reload" class="btn on-dark" type="button" title="Reload the board and pick up external changes"><svg class="ic" aria-hidden="true"><use href="#i-reload"></use></svg>Reload</button>
+      <button id="btn-history" class="btn on-dark" type="button" title="History: board snapshots, handovers, logs and backups">History</button>
       <button id="btn-models" class="btn on-dark hidden" type="button" title="Models and fallback">Models &amp; fallback</button>
       <button id="btn-schedule" class="btn on-dark" type="button" title="TaskPilot settings">Settings</button>
     </div>
@@ -561,6 +579,9 @@
 
   <div id="warnings" class="warnings hidden" role="alert"></div>
 
+  <div class="search-wrap" role="search">
+    <input id="task-search" type="search" placeholder="Search tasks (id, title, request, folder, agent, policy…)" aria-label="Search tasks" title="Search tasks by id, title, request, folder, agent or policy">
+  </div>
   <section id="list" class="list" aria-live="polite"></section>
 
 </main>
@@ -864,6 +885,15 @@
   </div>
 </dialog>
 
+<dialog id="history-dlg" aria-labelledby="history-title">
+  <div class="dlg-head">
+    <h2 id="history-title">History</h2>
+    <button type="button" class="dlg-x" id="history-x" aria-label="Close" title="Close history"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
+  </div>
+  <div class="hist-wrap">
+    <div class="hist-grid" id="history-body"></div>
+  </div>
+</dialog>
 <dialog id="folders-dlg" aria-labelledby="folders-title">
   <div class="dlg-head">
     <h2 id="folders-title">Folders</h2>
@@ -2083,11 +2113,14 @@
   }
 
   function visibleTasks() {
+    var q = searchQuery.trim().toLowerCase();
     return DATA.tasks.filter(function (t) {
-      if (currentFilter === 'active') return !!ACTIVE[t.state];
-      if (currentFilter === 'waiting') return t.state === 'BLOCKED' || t.state === 'REVIEW';
-      if (currentFilter === 'done') return t.state === 'DONE';
-      return true;
+      if (currentFilter === 'active' && !ACTIVE[t.state]) return false;
+      if (currentFilter === 'waiting' && !(t.state === 'BLOCKED' || t.state === 'REVIEW')) return false;
+      if (currentFilter === 'done' && t.state !== 'DONE') return false;
+      if (!q) return true;
+      var hay = [t.id, t.title, t.folder, t.request, t.notes, t.requester, t.agent, t.model, t.modelPolicy, t.modelFree, t.modelGo, t.modelUnlimited, t.state, t.priority].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
     });
   }
 
@@ -3161,6 +3194,13 @@
     } catch (e) { toast('Save choices failed: ' + (e && e.message ? e.message : String(e))); }
   });
   $('#models-x').addEventListener('click', function () { $('#models-dlg').close(); });
+  $('#task-search').addEventListener('input', function () { searchQuery = this.value || ''; renderList(); });
+  $('#btn-history').addEventListener('click', function () { $('#history-dlg').showModal(); loadHistory(); });
+  $('#history-x').addEventListener('click', function () { $('#history-dlg').close(); });
+  $('#history-body').addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('button.hist-row') : null;
+    if (btn) downloadHistoryFile(btn.getAttribute('data-hist-kind'), btn.getAttribute('data-hist-path'), btn.getAttribute('data-hist-name'));
+  });
   $('#btn-open-work').addEventListener('click', function () { openFolderBrowser('work'); });
   $('#btn-open-done').addEventListener('click', function () { openFolderBrowser('done'); });
   $('#folders-x').addEventListener('click', function () { $('#folders-dlg').close(); });
@@ -3571,6 +3611,38 @@
       html = 'Go monthly: <b>' + pct + '%</b> used' + (ren ? ' · renews ' + esc(ren) : '') + hitTxt + rol + link;
     }
     el.innerHTML = html; el.classList.remove('hidden');
+  }
+  var searchQuery = '';
+  function renderHistory(data) {
+    var body = $('#history-body'); if (!body) return;
+    var rows = function (items, kind, empty) {
+      if (!items || !items.length) return '<div class="hint">' + esc(empty) + '</div>';
+      return items.map(function (x) {
+        return '<button type="button" class="hist-row" data-hist-kind="' + esc(kind) + '" data-hist-path="' + esc(x.name) + '" data-hist-name="' + esc(x.name) + '" title="Download ' + esc(x.name) + '"><span class="hname">' + esc(x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + (x.size !== undefined ? ' · ' + fmtFileSize(x.size) : '') + '</span></button>';
+      }).join('');
+    };
+    body.innerHTML =
+      '<div class="hist-card"><h3>Board snapshots</h3>' + rows(data.snapshots, 'snapshot', 'No snapshots yet.') + '</div>' +
+      '<div class="hist-card"><h3>Handovers</h3>' + rows(data.handovers, 'handover', 'No handovers yet.') + '</div>' +
+      '<div class="hist-card"><h3>Logs</h3>' + rows(data.logs, 'log', 'No logs yet.') + '</div>' +
+      '<div class="hist-card"><h3>Backups</h3>' + ((data.backups || []).length ? data.backups.map(function (x) { return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(x.kind + '/' + x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + '</span></div>'; }).join('') : '<div class="hint">No backups yet.</div>') + '</div>';
+  }
+  async function loadHistory() {
+    if (!bridgeMode) { toast('Open via TaskPilot launcher/web page to see history.'); return; }
+    try {
+      var r = await bridgeRequest('/api/history');
+      if (!r.data || !r.data.ok) throw new Error((r.data && r.data.error) || 'history failed');
+      renderHistory(r.data);
+    } catch (e) { toast('History failed: ' + (e && e.message ? e.message : String(e))); }
+  }
+  async function downloadHistoryFile(kind, path, name) {
+    try {
+      var res = await fetch('/api/history-file', { method: 'POST', headers: { 'X-TaskPilot': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: kind, path: path }) });
+      if (!res.ok) { var msg = ''; try { msg = (await res.json()).error || ''; } catch (e) { } throw new Error(msg || ('HTTP ' + res.status)); }
+      var blob = await res.blob(); var url = URL.createObjectURL(blob);
+      var a = document.createElement('a'); a.href = url; a.download = String(name || 'download').split('/').pop(); document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (e) { toast('Download failed: ' + (e && e.message ? e.message : String(e))); }
   }
   var folderState = { kind: 'work', path: '', parent: '' };
   function fmtFileSize(n) {
