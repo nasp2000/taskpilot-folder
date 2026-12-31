@@ -208,6 +208,7 @@ function Get-TaskPilotLogVerdict([string]$LogPath, [string]$Provider = "") {
   if (-not $LogPath -or -not (Test-Path -LiteralPath $LogPath -PathType Leaf)) { return $res }
   $lines = @()
   try { $lines = [System.IO.File]::ReadAllLines($LogPath, [System.Text.Encoding]::UTF8) } catch { return $res }
+  $lines = @($lines | ForEach-Object { [regex]::Replace([string]$_, "\x1b\[[0-9;?]*[ -/]*[@-~]", "") })
   $authRx = 'invalid credential|authentication failed|invalid api key|invalid_api_key|access token (?:expired|invalid)'
   $authCtx = '(?:error|exception|401|unauthori[sz]ed|credential)'
   $freeRx = 'free usage exceeded|free usage limit reached|subscribe to (?:opencode )?go|OpenCode Go is active\. Switch to an OpenCode Go model|FreeLimitGoActiveError'

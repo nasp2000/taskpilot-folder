@@ -833,6 +833,28 @@ Test-Run "Portable paths with spaces/apostrophe and tools policy" {
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $spaceRoot "System/Software/mcp.json"))) "tool helper writes no mcp.json without -Tool"
 }
 
+Test-Run "Log verdict tolerates ANSI colour codes" {
+  $probe = Join-Path $Root "System/Temp/verdict-probe.ps1"
+  [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $probe))
+  $esc = [char]27
+  Write-TestText $probe @"
+. (Join-Path (Split-Path -Parent (Split-Path -Parent `$PSScriptRoot)) 'System/scripts/TaskPilot-Models.ps1')
+`$d = Join-Path `$PSScriptRoot 'logs'; [void](New-Item -ItemType Directory -Force -Path `$d)
+`$f1 = Join-Path `$d 'ansi.log'
+[System.IO.File]::WriteAllText(`$f1, "${esc}[91m${esc}[1mError: ${esc}[0mOpenCode Go is active. Switch to an OpenCode Go model to keep going.`n")
+`$v1 = Get-TaskPilotLogVerdict `$f1 'opencode'
+`$f2 = Join-Path `$d 'plain.log'
+[System.IO.File]::WriteAllText(`$f2, "Error: something broke badly`n")
+`$v2 = Get-TaskPilotLogVerdict `$f2 'opencode'
+Write-Output ('ansi=' + `$v1.Verdict)
+Write-Output ('plain=' + `$v2.Verdict)
+"@
+  try {
+    $res = Invoke-TestScript $probe @()
+    Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "ansi=FREE_LIMIT" -and $res.StdOut -match "plain=OK") "free limit verdict detected when CLI error line has ANSI colour codes"
+  } finally { [System.IO.File]::Delete($probe) }
+}
+
 # ---------- Cleanup and summary ----------
 if (-not $KeepTemp) {
   foreach ($d in $script:Temps) { try { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } } catch { } }
