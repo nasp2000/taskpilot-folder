@@ -20,7 +20,7 @@
   automatically when you save settings.
 
 .PARAMETER EveryMinutes
-  Watcher repetition interval in minutes (1-1440). 0 = read settings.everyMinutes from System/index.html.
+  Watcher repetition interval in minutes (15-1440). 0 = read settings.everyMinutes from System/index.html.
 
 .PARAMETER TaskName
   Task Scheduler task name (default TaskPilot-Watch, or TaskPilot-Awake with -Awake).
@@ -46,7 +46,7 @@
 .EXAMPLE
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\Install-TaskPilotScheduler.ps1 -DryRun
 .EXAMPLE
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\Install-TaskPilotScheduler.ps1 -EveryMinutes 30
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\Install-TaskPilotScheduler.ps1 -EveryMinutes 20
 .EXAMPLE
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\Install-TaskPilotScheduler.ps1 -Awake
 #>
@@ -108,7 +108,7 @@ if ($startupDir) {
 }
 
 function Get-EveryFromIndex {
-  $default = 30
+  $default = 20
   $idx = Join-Path $Root "System/index.html"
   if (-not (Test-Path -LiteralPath $idx)) { return $default }
   try {
@@ -118,7 +118,7 @@ function Get-EveryFromIndex {
     $data = $m.Groups[1].Value | ConvertFrom-Json
     if ($data -and $data.settings -and $data.settings.everyMinutes) {
       $v = 0
-      if ([int]::TryParse([string]$data.settings.everyMinutes, [ref]$v) -and $v -ge 1 -and $v -le 1440) { return $v }
+      if ([int]::TryParse([string]$data.settings.everyMinutes, [ref]$v) -and $v -ge 15 -and $v -le 1440) { return $v }
     }
   } catch { }
   return $default
@@ -1023,8 +1023,8 @@ if ($Remove) {
 # ---------- Resolve interval ----------
 if (-not $Awake) {
   if ($EveryMinutes -le 0) { $EveryMinutes = Get-EveryFromIndex }
-  if ($EveryMinutes -lt 1 -or $EveryMinutes -gt 1440) {
-    Write-Output "EveryMinutes must be between 1 and 1440."
+  if ($EveryMinutes -lt 15 -or $EveryMinutes -gt 1440) {
+    Write-Output "EveryMinutes must be between 15 and 1440."
     $global:LASTEXITCODE = 2
     return
   }

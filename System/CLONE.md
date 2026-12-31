@@ -4,7 +4,7 @@ Each copy is **independent**: one owner, OneDrive, Copilot, own `System/index.ht
 
 ## Clean master checklist
 
-- [ ] `System/index.html`: `tasks: []`, `nextId: 1`, default `settings` (schedule, everyMinutes 30, parallelism 1, staleMinutes 60, notifyTeams true, maintenance default), templates block (`System/scripts/sync_templates.ps1` applied).
+- [ ] `System/index.html`: `tasks: []`, `nextId: 1`, default `settings` (schedule, everyMinutes 20, parallelism 1, staleMinutes 60, notifyTeams true, maintenance default), templates block (`System/scripts/sync_templates.ps1` applied).
 - [ ] `Work/`: only starter example folders (`Excel`, `Search`, each with `Example/`); no live files, `request.txt`, company examples. Users add their own `Work/<folder>/` folders later.
 - [ ] `Done/` empty folders; `System/Temp/` empty.
 - [ ] `System/Archive/`: no `T*.json`, `index-snapshots/*.html`, `state-snapshots/*.json`; keep README.
@@ -23,7 +23,7 @@ Manual reset enough; scripting: `-DryRun`, never live copy without backup.
 1. Copy master to their OneDrive; verify `System/index.html` opens/saves.
 2. Windows watcher: Startup shortcut to `System\scripts\TaskPilot-Watch.cmd` (no admin); `TaskPilot-Watch.ps1 -Once -DryRun`; root resolves from script location (spaces/accents).
 3. Teams intake: own Power Automate flow(s) under **their** connection to **their** OneDrive/Team (`TEAMS.md`); never reuse another's Flow URL (`TASKPILOT_FLOW_URL` per-user secret).
-4. Run `System/PILOT.md`; tick `System/setup-status.md`. Configure own schedule, `everyMinutes` (default 30), parallel (keep 1 for pilot), maintenance, notifyTeams.
+4. Run `System/PILOT.md`; tick `System/setup-status.md`. Configure own schedule, `everyMinutes` (default 20, min 15), parallel (keep 1 for pilot), maintenance, notifyTeams.
 5. Templates: edit `System/task_templates.json`, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\sync_templates.ps1` **in that copy**; copies drift by design.
 
 ## Do not carry over

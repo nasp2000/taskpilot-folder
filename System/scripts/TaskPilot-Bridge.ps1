@@ -579,11 +579,11 @@ function Handle-Request($Stream, $Req) {
     if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     $reqObj = $null
     try { $reqObj = $body | ConvertFrom-Json } catch { Send-Json $Stream 400 @{ ok = $false; error = "invalid JSON body" }; return }
-    $every = 30
+    $every = 20
     if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "everyMinutes") {
       try { $every = [int]$reqObj.everyMinutes } catch { $every = 0 }
     }
-    if ($every -lt 1 -or $every -gt 1440) { Send-Json $Stream 400 @{ ok = $false; error = "everyMinutes must be between 1 and 1440" }; return }
+    if ($every -lt 15 -or $every -gt 1440) { Send-Json $Stream 400 @{ ok = $false; error = "everyMinutes must be between 15 and 1440" }; return }
     $wantScheduler = $true
     if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "scheduler") { $wantScheduler = [bool]$reqObj.scheduler }
     $wantAwake = $true

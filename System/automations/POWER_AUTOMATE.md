@@ -24,7 +24,7 @@ States `NEW`, `STARTED`, `IN_PROGRESS`, `BLOCKED`, `DONE`, `REOPEN`, `CANCELLED`
 - **Batch burst:** after 15 min list `Work/<folder>` properties; keep files `Size`/`Modified` not `Done` in ledger; one prompt with list+metadata; one call/folder/debounce.
 
 ## Flow B — scheduled queue scan
-- **Recurrence**=`everyMinutes` (default 30; update on change), or every 5 min + check `System/logs/last-scan-utc.txt` (`minutesSince(lastScan) < everyMinutes`→stop; else update). Concurrency 1.
+- **Recurrence**=`everyMinutes` (default 20, min 15; update on change), or every 5 min + check `System/logs/last-scan-utc.txt` (`minutesSince(lastScan) < everyMinutes`→stop; else update). Concurrency 1.
 - Shared steps → `Tasks`, `ScheduleOpen`; false → stop silently (no agent/message/credits).
 - Pending: `RunnableTasks`; **Work files:** list `Work/` recursively (`Name`,`Size`,`LastModified`,`FolderPath`), exclude `/Example/`, `request.*`/`~$*`/`.*`/`*.tmp`; relative path; pending only **15 min after appeared/last modified**; pending if ledger missing, state≠`DONE`, `Size`/`Modified` differ, or output missing `Done/`; keep `(relpath,Size,Modified)`. **Example gate:** `Work/<folder>/Example/` vs `System/instructions/<folder>/learning.json` (changed/removed, missing state/skill) or Example newer; list LEARN FIRST+changed names; empty placeholders ignored.
 - **Condition** `RunnableTasks>0 OR pendingWorkCount>0 OR MaintenanceDue`; false → stop silently. `MaintenanceDue`=`maintenance.enabled` AND local weekday in `days` AND `NowHHmm>=maintenance.time` AND ((`lastAuditDate != today` AND today in `days`) OR catch-up `lastAuditDate` >7 days) from `System/state/maintenance-state.json`.

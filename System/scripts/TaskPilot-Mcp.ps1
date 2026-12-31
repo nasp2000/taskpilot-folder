@@ -136,6 +136,8 @@ $script:MutatorUpdate = {
   param($data, $ctx)
   $task = Get-TaskPilotTaskOrThrow $data (Get-TaskPilotArgString $ctx 'id')
   $allowed = @('state','lastProgress','missing','output','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','modelPolicy','modelFree','modelGo','modelUnlimited','model','agent','session','priority','folder')
+  $oldState = [string](Get-TaskPilotProp $task 'state' '')
+  $explicitAttempts = $false; $explicitFailures = $false
   $touched = 0
   foreach ($k in @($ctx.Keys)) {
     $key = [string]$k
@@ -155,6 +157,7 @@ $script:MutatorUpdate = {
       $n = 0
       try { $n = [int]$val } catch { throw ($key + ' must be a non-negative integer') }
       if ($n -lt 0) { throw ($key + ' must be a non-negative integer') }
+      if ($canonical -eq 'attempts') { $explicitAttempts = $true } else { $explicitFailures = $true }
       Set-TaskPilotProp $task $canonical $n
     } else {
       Set-TaskPilotProp $task $canonical ([string]$val)
@@ -162,6 +165,10 @@ $script:MutatorUpdate = {
     $touched++
   }
   if ($touched -eq 0) { throw 'no update fields supplied' }
+  if ([string](Get-TaskPilotProp $task 'state' '') -eq 'REOPEN' -and $oldState -ne 'REOPEN') {
+    if (-not $explicitAttempts) { Set-TaskPilotProp $task 'attempts' 0 }
+    if (-not $explicitFailures) { Set-TaskPilotProp $task 'failures' 0 }
+  }
   Set-TaskPilotProp $task 'updatedAt' (Get-TaskPilotNowText)
   return $task
 }
@@ -232,6 +239,8 @@ $script:MutatorReject = {
   if ([string]::IsNullOrWhiteSpace($note)) { throw 'note is required (what should change)' }
   $now = Get-TaskPilotNowText
   Set-TaskPilotProp $task 'state' 'REOPEN'
+  Set-TaskPilotProp $task 'attempts' 0
+  Set-TaskPilotProp $task 'failures' 0
   Set-TaskPilotProp $task 'reopenNote' $note.Trim()
   Set-TaskPilotProp $task 'missing' ''
   Set-TaskPilotProp $task 'retryAfter' ''

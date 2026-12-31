@@ -37,7 +37,7 @@
 
 ## Detector
 - [ ] Flow A (debounced 30 s/batch, Example→instructions, schedule-aware)
-- [ ] Flow B (`everyMinutes` 30; gate tasks/pending Work/maintenance; silent; schedule; 1 call)
+- [ ] Flow B (`everyMinutes` 20; gate tasks/pending Work/maintenance; silent; schedule; 1 call)
 - [ ] Optional Flow M weekly maintenance
 - [ ] OR Windows: `TaskPilot.vbs` → **Copilot settings → Save settings** → Task Scheduler `TaskPilot-Watch` (TimeTrigger, every `everyMinutes`, StartWhenAvailable) + `TaskPilot-Awake`; Startup fallback
 - [ ] OR Linux/RPi: `TaskPilot.sh` (`pwsh` 7 + cron) → Save or `Install-TaskPilotScheduler.ps1 -Root ... -EveryMinutes 30` tagged crontab (`@reboot` + period); `-Status`/`-Remove`; keep-awake Windows-only
@@ -67,7 +67,7 @@
 - [ ] **Ledger hash/snapshot:** watcher `sha256` stored; `System/Archive/state-snapshots/work-ledger-*.json` before writes; merge keeps entries
 - [ ] **Images:** attach New request/Rewrite (`images`, thumbnails); `Work/<folder>/` images ledger/viewed; `Example/` refs; cannot-view → BLOCKED
 - [ ] **Folder skills/learn first:** add example → LEARN FIRST; views example, writes `instructions.md` + `learning.json` BEFORE working; content-hash change + relearn; latest wins; independent; empty nothing; removed relearned
-- [ ] **Defaults:** `everyMinutes` 30, one task/run; `staleSeconds` 60; parallelism 1
+- [ ] **Defaults:** `everyMinutes` 20, one task/run; `staleSeconds` 60; parallelism 1
 - [ ] **Audit:** `audit-YYYY-Www.md`, `INDEX.md`, `FOLLOW-UP.md`, `maintenance-state.json`; catch-up > 7 days
 - [ ] **Size:** `Maintain-TaskPilot.ps1 -DryRun`; rotates execution.md (>256KB), watch.log (>1MB) → `System/logs/archive/`; snapshots → `YYYY-MM/`
 - [ ] **Teams one-OneDrive:** Teams channel → `Work/Teams/<Sender>/<R-id>/` + `request.txt` → `<Name> — <title>` → thread DONE/BLOCKED

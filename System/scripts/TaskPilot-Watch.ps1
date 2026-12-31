@@ -9,7 +9,7 @@
       only after they have been in Work for at least 15 minutes (15-min settle wait);
     - Work/<folder>/Example/ against System/instructions/<folder>/learning.json + instructions.md
       (the folder skill: new/changed/removed example files -> relearn BEFORE any work);
-    - settings.schedule (open/closed) and settings.everyMinutes (poll interval, default 30).
+    - settings.schedule (open/closed) and settings.everyMinutes (poll interval, default 20; minimum 15).
 
   When the schedule is open and there is work, it builds a prompt and:
     - POSTs {"prompt":"..."} to -FlowUrl / $env:TASKPILOT_FLOW_URL if set
@@ -541,8 +541,9 @@ function Invoke-Scan {
   if ($staleMin -lt 1) { $staleMin = 60 }
   $parallel = 1
   try { if ([int]$settings.parallelism -eq 2) { $parallel = 2 } } catch { }
-  $every = 30
+  $every = 20
   try { if ($settings.everyMinutes) { $every = [int]$settings.everyMinutes } } catch { }
+  if ($every -lt 15 -or $every -gt 1440) { $every = 20 }
   $autoPaste = $true
   try {
     if ($null -ne $settings.automation -and $settings.automation.PSObject.Properties.Name -contains "autoPaste") {
@@ -883,12 +884,12 @@ try {
   }
   Write-Host ("TaskPilot-Watch started (root: " + $Root + "). Press Ctrl+C to stop.")
   while ($true) {
-    $interval = 30
+    $interval = 20
     try {
       $d = Get-TaskData
       if ($d.settings -and $d.settings.everyMinutes) { $interval = [int]$d.settings.everyMinutes }
     } catch { }
-    if ($interval -lt 1) { $interval = 30 }
+    if ($interval -lt 15) { $interval = 20 }
     if ($interval -gt 1440) { $interval = 1440 }
     try { Invoke-ScanGuarded } catch {
       Add-WatchLog ("- " + (Format-Local (Get-Date)) + " | WATCH_ERROR " + $_.Exception.Message)

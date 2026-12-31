@@ -29,7 +29,10 @@
         "~/AppData/Local/Programs/opencode/opencode.exe"
       ],
       "args": [
-        "run"
+        "run",
+        "--standalone",
+        "--agent",
+        "taskpilot"
       ],
       "modelArgs": [
         "--model",

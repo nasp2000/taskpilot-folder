@@ -224,6 +224,7 @@ $all = @($args)
 $root = $env:TASKPILOT_ROOT
 $log = Join-Path $root "System/fake-args.txt"
 [System.IO.File]::AppendAllText($log, ("ARGS|" + ($all -join " ") + "`n"))
+if ($env:OPENCODE_CONFIG_CONTENT) { [System.IO.File]::AppendAllText($log, ("ENV|" + $env:OPENCODE_CONFIG_CONTENT + "`n")) }
 if ($all.Count -gt 0 -and $all[0] -eq "models") { Write-Output "provider/model-a"; Write-Output "provider/model-b"; exit 0 }
 if ($all.Count -gt 0 -and $all[0] -eq "sessions") { Write-Output '[{"id":"ses_1","title":"Test session"}]'; exit 0 }
 $joined = $all -join " "
@@ -248,6 +249,9 @@ Write-Output "fake ok"
     }
   }
   Write-TestText $agPath (ConvertTo-Json -InputObject $ag -Depth 10)
+  Write-TestText (Join-Path $r "System/runner.json") '{"schema":"taskpilot.runner.v1","dailyLimit":0,"maxTaskAttempts":3,"maxAgentSteps":12,"toolOutputMaxBytes":4096,"toolOutputMaxLines":80,"contextMaxFiles":2,"checkpointMaxChars":1500}'
+  [void](New-Item -ItemType Directory -Force -Path (Join-Path $r "Work/Excel"))
+  1..3 | ForEach-Object { Write-TestText (Join-Path $r ("Work/Excel/input" + $_ + ".txt")) "sample" }
   $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
   $runner = Join-Path $r "System/scripts/TaskPilot-Runner.ps1"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Run me","folder":"Excel","request":"Do it","agent":"opencode","model":"provider/model-a","session":"ses_test123"}')
@@ -263,7 +267,11 @@ Write-Output "fake ok"
   $argsText = Get-Content -Raw -LiteralPath (Join-Path $r "System/fake-args.txt")
   Test-Ok ($argsText -match "run --model provider/model-a --session ses_test123 --title TaskPilot T1 - Run me") "runner passes CLI args without shell (model/session/title)"
   $logDir = Join-Path $r "System/logs/runs"
-  Test-Ok ((Test-Path -LiteralPath $logDir) -and @(Get-ChildItem -LiteralPath $logDir -Filter "*.log").Count -ge 1) "runner writes per-task log"
+  $logs = @(Get-ChildItem -LiteralPath $logDir -Filter "*.log" | Sort-Object LastWriteTime)
+  Test-Ok ($logs.Count -ge 1) "runner writes per-task log"
+  $logText = Get-Content -Raw -LiteralPath $logs[-1].FullName
+  Test-Ok ($argsText -match '"steps":12' -and $argsText -match '"max_bytes":4096' -and $argsText -match '"max_lines":80') "runner passes OpenCode step/output budget config"
+  Test-Ok ($logText -match "Efficiency rules" -and $logText -match "CONTEXT PACK" -and $logText -match "and 1 more file\(s\) omitted") "runner prompt includes efficiency rules and capped context pack"
   $res = Invoke-TestScript $runner @("-Root", $r, "-ListModels", "-AgentId", "opencode")
   $models = $res.StdOut | ConvertFrom-Json
   Test-Ok ($res.ExitCode -eq 0 -and @($models.models).Count -eq 2 -and @($models.recommended) -contains "provider/model-a") "runner ListModels returns models/recommended"
@@ -285,6 +293,16 @@ Write-Output "fake ok"
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $blk = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T4" })[0]
   Test-Ok ($blk.missing -match "timed out") "timeout reason recorded in missing"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Budget run","folder":"Excel","request":"x","agent":"opencode"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T5", "-Json", '{"attempts":3}'))
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T5")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "BLOCKED T5" -and $res.StdOut -match "attempt budget reached") "attempt budget blocks task before running agent"
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T5", "-Json", '{"state":"REOPEN"}')
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $t5 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T5" })[0]
+  Test-Ok ($t5.state -eq "REOPEN" -and $t5.attempts -eq 0 -and $t5.failures -eq 0) "manual reopen resets attempt budget"
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T5")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T5 -> DONE") "task runs after manual reopen resets budget"
 }
 
 Test-Run "Native Tarefas importer (tasks, sessions, models, idempotency)" {
@@ -369,6 +387,9 @@ if ($joined -match "barrier") {
     Start-Sleep -Milliseconds 100
   }
   if (-not $ok) { [Console]::Error.WriteLine("barrier timeout"); exit 9 }
+  $outDir = Join-Path $root ("Done/" + [char](64 + [int]$id.Substring(1)))
+  [void][System.IO.Directory]::CreateDirectory($outDir)
+  [System.IO.File]::WriteAllText((Join-Path $outDir ($id + "_out.txt")), "ok")
   exit 0
 }
 $outDir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirectory($outDir)
@@ -546,7 +567,9 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   $ax = @{ "X-TaskPilot" = "1" }
   $r1 = Invoke-Http "GET" ($base + "/api/update/status") $ax
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).ok -eq $true) "bridge update-status endpoint works"
-  $r1 = Invoke-Http "POST" ($base + "/api/schedule") $ax (@{ everyMinutes = 30; scheduler = $true; keepAwake = $false; web = $false; updates = $false } | ConvertTo-Json -Compress)
+  $r1 = Invoke-Http "POST" ($base + "/api/schedule") $ax (@{ everyMinutes = 14; scheduler = $true; keepAwake = $false; web = $false; updates = $false } | ConvertTo-Json -Compress)
+  Test-Ok ($r1.Status -eq 400 -and $r1.Text -match "between 15 and 1440") "bridge schedule rejects interval below 15 minutes"
+  $r1 = Invoke-Http "POST" ($base + "/api/schedule") $ax (@{ everyMinutes = 20; scheduler = $true; keepAwake = $false; web = $false; updates = $false } | ConvertTo-Json -Compress)
   $schedRes = $r1.Text | ConvertFrom-Json
   Test-Ok ($r1.Status -eq 200 -and $schedRes.updates -eq $false -and (@($schedRes.lines) -join " ") -match "WouldRemoveSelfUpdate=true") "bridge schedule API disables auto-update"
   $blk = (Invoke-Http "GET" ($base + "/api/block") $ax).Text | ConvertFrom-Json

@@ -1,6 +1,12 @@
 {
   "schema": "taskpilot.runner.v1",
   "dailyLimit": 0,
+  "maxTaskAttempts": 6,
+  "maxAgentSteps": 24,
+  "toolOutputMaxBytes": 20000,
+  "toolOutputMaxLines": 400,
+  "contextMaxFiles": 25,
+  "checkpointMaxChars": 6000,
   "peak": {
     "enabled": false,
     "start": "09:00",

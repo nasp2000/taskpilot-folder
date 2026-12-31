@@ -21,7 +21,7 @@ Windows session, **PowerShell 5.1**, no admin/service/cloud flow.
 5. **Run now**: saves edits, runs `TaskPilot-Watch.ps1 -Once -RunNow` hidden via bridge; bypasses 30-min wait, **closed schedule**, **15-min settle**, duplicate **cooldown**. Toast `triggered via copilot-auto-paste`/`no pending work`/locked/error; `-RunNow` in prompt; `watch.log` trigger. Needs `TaskPilot-Windows.vbs`.
 
 ## Installed tasks
-- **`TaskPilot-Watch`** — **TimeTrigger `StartBoundary`=install time+`everyMinutes`**, indefinite 24/7 repetition every `everyMinutes` (default 30; `NextRunTime` immediate, no logon needed; LogonTrigger stayed dormant mid-session), `StartWhenAvailable` (catch-up):
+- **`TaskPilot-Watch`** — **TimeTrigger `StartBoundary`=install time+`everyMinutes`**, indefinite 24/7 repetition every `everyMinutes` (default 20, min 15; `NextRunTime` immediate, no logon needed; LogonTrigger stayed dormant mid-session), `StartWhenAvailable` (catch-up):
   `wscript.exe //Nologo "…\System\scripts\Run-Hidden.vbs" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "…\System\scripts\TaskPilot-Watch.ps1" -Once`
 - **`TaskPilot-Awake`** — logon trigger:
   `wscript.exe //Nologo "…\System\scripts\Run-Hidden.vbs" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "…\System\scripts\TaskPilot-Awake.ps1"`

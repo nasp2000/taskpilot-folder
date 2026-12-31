@@ -815,7 +815,7 @@
     <p class="sched-help" id="s-help"></p>
     <div class="fld">
       <label for="s-every">Check for work every (minutes)</label>
-      <input id="s-every" type="number" min="1" max="1440" step="1" value="30" required>
+      <input id="s-every" type="number" min="15" max="1440" step="1" value="20" required>
       <span class="hint">Default 30. One task per run. Checks for work inside the open window.</span>
     </div>
     <div class="fld">
@@ -947,7 +947,7 @@
       "start": "18:00",
       "end": "08:00"
     },
-    "everyMinutes": 30,
+    "everyMinutes": 20,
     "parallelism": 1,
     "staleMinutes": 60,
     "notifyTeams": false,
@@ -1641,7 +1641,10 @@
         "~/AppData/Local/Programs/opencode/opencode.exe"
       ],
       "args": [
-        "run"
+        "run",
+        "--standalone",
+        "--agent",
+        "taskpilot"
       ],
       "modelArgs": [
         "--model",
@@ -1919,7 +1922,7 @@
     st = st && typeof st === 'object' ? st : {};
     var sc = st.schedule && typeof st.schedule === 'object' ? st.schedule : {};
     var every = Number(st.everyMinutes);
-    if (!isFinite(every) || every < 1) every = 30;
+    if (!isFinite(every) || every < 15) every = 20;
     every = Math.min(1440, Math.round(every));
     var par = Number(st.parallelism) === 2 ? 2 : 1;
     var stale = Number(st.staleMinutes);
@@ -2464,6 +2467,7 @@
   function openForm(task) {
     var editing = !!task;
     form.dataset.editing = editing ? '1' : '0';
+    form.dataset.originalState = editing ? task.state : '';
     form.dataset.prevTplDefault = '';
     $('#dlg-title').textContent = editing ? ('Edit ' + task.id) : 'New request';
     $('#f-id').value = editing ? task.id : '';
@@ -2574,6 +2578,7 @@
     };
     var existing = id ? findTask(id) : null;
     if (existing) {
+      if (fields.state === 'REOPEN' && form.dataset.originalState !== 'REOPEN') { existing.attempts = 0; existing.failures = 0; }
       Object.keys(fields).forEach(function (k) { existing[k] = fields[k]; });
       existing.fields = cleanFields(fields.fields);
       existing.sites = fields.sites;
@@ -2758,8 +2763,8 @@
       return;
     }
     var every = Number($('#s-every').value);
-    if (!isFinite(every) || every < 1 || every > 1440) {
-      toast('Interval must be between 1 and 1440 minutes.');
+    if (!isFinite(every) || every < 15 || every > 1440) {
+      toast('Interval must be between 15 and 1440 minutes.');
       $('#s-every').focus();
       return;
     }

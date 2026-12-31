@@ -50,7 +50,7 @@ function Get-HermesPromptText {
   return (Read-TaskPilotUtf8 $p)
 }
 function Get-HermesCronExpr([int]$Every) {
-  if ($Every -lt 1) { $Every = 15 }
+  if ($Every -lt 15) { $Every = 20 }
   if ($Every -ge 60) { return "0 * * * *" }
   if ((60 % $Every) -eq 0) {
     $mins = @()
@@ -137,8 +137,9 @@ try {
         foreach ($j in @($rec.Jobs)) { if ([string]$j.name -eq "tarefas-tick") { $rec.Job = $j; break } }
       }
       $prompt = Get-HermesPromptText
-      $every = 15
-      try { $every = [int](Get-TaskPilotProp (Read-TaskPilotBoard $Root).Data.settings 'everyMinutes' 15) } catch { $every = 15 }
+      $every = 20
+      try { $every = [int](Get-TaskPilotProp (Read-TaskPilotBoard $Root).Data.settings 'everyMinutes' 20) } catch { $every = 20 }
+      if ($every -lt 15 -or $every -gt 1440) { $every = 20 }
       $expr = if ($Schedule) { $Schedule } else { Get-HermesCronExpr $every }
       $job = $rec.Job
       if ($null -eq $job) {
