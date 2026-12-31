@@ -348,16 +348,16 @@ function Get-TaskPilotMdModels([string]$Path, [string]$Kind) {
     $gs = @($goSel | Sort-Object Sel); $fs = @($freeSel | Sort-Object Sel)
     $res.go = (($gs | ForEach-Object { ([string]$_.Sel + "=" + $_.Name) }) -join ", ")
     $res.free = (($fs | ForEach-Object { ([string]$_.Sel + "=" + $_.Name) }) -join ", ")
-    $star = ($gs | Where-Object { $_.Name -match '★' } | Select-Object -First 1)
-    if ($star) { $res.recommended = ($star.Name -replace '\s*★\s*','').Trim() }
-    elseif ($gs.Count -gt 0) { $res.recommended = (($gs | Select-Object -Last 1).Name -replace '\s*★\s*','').Trim() }
-    foreach ($x in $gs) { $res.selected += ([string]$x.Sel + "=" + ($x.Name -replace '\s*★\s*','')) }
-    foreach ($x in $fs) { $res.selected += ([string]$x.Sel + "=" + ($x.Name -replace '\s*★\s*','')) }
+    $star = ($gs | Where-Object { $_.Name -match '\u2605' } | Select-Object -First 1)
+    if ($star) { $res.recommended = ($star.Name -replace '\s*\u2605\s*','').Trim() }
+    elseif ($gs.Count -gt 0) { $res.recommended = (($gs | Select-Object -Last 1).Name -replace '\s*\u2605\s*','').Trim() }
+    foreach ($x in $gs) { $res.selected += ([string]$x.Sel + "=" + ($x.Name -replace '\s*\u2605\s*','')) }
+    foreach ($x in $fs) { $res.selected += ([string]$x.Sel + "=" + ($x.Name -replace '\s*\u2605\s*','')) }
   } elseif ($Kind -eq "hermes") {
     $hs = @($hermesRows | Sort-Object Sel)
-    $res.selected = @($hs | ForEach-Object { ([string]$_.Sel + "=" + ($_.Name -replace '\s*★\s*','')) })
+    $res.selected = @($hs | ForEach-Object { ([string]$_.Sel + "=" + ($_.Name -replace '\s*\u2605\s*','')) })
     $res.go = ($res.selected -join ", ")
-    if ($hs.Count -gt 0) { $res.recommended = ($hs[0].Name -replace '\s*★\s*','').Trim() }
+    if ($hs.Count -gt 0) { $res.recommended = ($hs[0].Name -replace '\s*\u2605\s*','').Trim() }
   } elseif ($Kind -eq "free") {
     if ($items.Count -gt 0) { $fast = ($items | Sort-Object Sec | Select-Object -First 1); $highlights += ("fastest: " + $fast.Name + " (" + [string]$fast.Sec + "s)") }
     $res.highlights = @($highlights)
