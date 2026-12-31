@@ -1,0 +1,276 @@
+# TaskPilot model policy engine (native PowerShell, Windows + Linux).
+# Ports Tarefas qget/qdetect/peak/quota/cooldown/brief helpers used by Runner and Hermes/Joana.
+function Get-TaskPilotHermesStateDir([string]$Root) {
+  $d = Join-Path (Join-Path (Join-Path $Root "System") "state") "hermes"
+  if (-not (Test-Path -LiteralPath $d -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $d) }
+  return $d
+}
+function Get-TaskPilotLisbonNow {
+  try { return [System.TimeZoneInfo]::ConvertTime([datetime]::UtcNow, [System.TimeZoneInfo]::FindSystemTimeZoneById("Europe/Lisbon")) }
+  catch {
+    try { return [System.TimeZoneInfo]::ConvertTime([datetime]::UtcNow, [System.TimeZoneInfo]::FindSystemTimeZoneById("GMT Standard Time")) }
+    catch { return [datetime]::Now }
+  }
+}
+function Get-TaskPilotModelTable([string]$Root) {
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $path = Join-Path $dir "opencode_llms.md"
+  $res = [pscustomobject]@{ Found = $false; Path = $path; Free = @(); Go = @(); Unlimited = @(); Provider = @{}; PrefixFree = @{}; PrefixGo = @{} }
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $res }
+  $res.Found = $true
+  $section = ""
+  $free = New-Object System.Collections.ArrayList
+  $go = New-Object System.Collections.ArrayList
+  $unl = New-Object System.Collections.ArrayList
+  $idx = 0
+  foreach ($line in [System.IO.File]::ReadAllLines($path, [System.Text.Encoding]::UTF8)) {
+    $idx++
+    $h = [regex]::Match($line.Trim(), '^##\s+(.*)$')
+    if ($h.Success) {
+      $ht = $h.Groups[1].Value.Trim().ToLowerInvariant()
+      if ($ht -match '^free\b') { $section = "free" } elseif ($ht -match '^go\b') { $section = "go" } else { $section = "" }
+      continue
+    }
+    if (-not $section -or -not $line.Trim().StartsWith("|")) { continue }
+    $cells = @($line.Trim().Trim('|') -split '\|' | ForEach-Object { $_.Trim() })
+    if ($cells.Count -lt 4) { continue }
+    if ($cells[0] -notmatch '^\d+$') { continue }
+    $sel = 0; [void][int]::TryParse($cells[0], [ref]$sel)
+    if ($sel -le 0) { continue }
+    $id = $cells[3].Trim('`')
+    if (-not $id -or $id -match '\s') { continue }
+    $prefix = if ($section -eq "go") { "opencode-go/" } elseif ($cells.Count -gt 4 -and $cells[4].Trim().ToLowerInvariant() -eq "google") { "google/" } else { "opencode/" }
+    $full = $prefix + $id
+    if ($section -eq "free") { [void]$free.Add([pscustomobject]@{ Sel = $sel; Id = $id; Model = $full; Order = $idx }); $res.PrefixFree[$id.ToLowerInvariant()] = $full }
+    else {
+      [void]$go.Add([pscustomobject]@{ Sel = $sel; Id = $id; Model = $full; Order = $idx }); $res.PrefixGo[$id.ToLowerInvariant()] = $full
+      if ($cells.Count -ge 7 -and $cells[4].Trim().ToLowerInvariant() -eq "unlimited" -and $cells[5].Trim().ToLowerInvariant() -eq "unlimited" -and $cells[6].Trim().ToLowerInvariant() -eq "unlimited") { [void]$unl.Add($full) }
+    }
+  }
+  $res.Free = @($free | Sort-Object Sel, Order)
+  $res.Go = @($go | Sort-Object Sel, Order)
+  $res.Unlimited = @($unl.ToArray())
+  return $res
+}
+function Resolve-TaskPilotModelId($Table, [string]$Value, [string]$Kind) {
+  $v = ([string]$Value).Trim().Trim('`'); if (-not $v) { return "" }
+  if ($v.Contains("/")) { return $v }
+  $k = $v.ToLowerInvariant()
+  if ($Kind -eq "free" -and $Table.PrefixFree.ContainsKey($k)) { return [string]$Table.PrefixFree[$k] }
+  if ($Kind -ne "free" -and $Table.PrefixGo.ContainsKey($k)) { return [string]$Table.PrefixGo[$k] }
+  if ($Table.PrefixFree.ContainsKey($k)) { return [string]$Table.PrefixFree[$k] }
+  if ($Table.PrefixGo.ContainsKey($k)) { return [string]$Table.PrefixGo[$k] }
+  return $v
+}
+function Test-TaskPilotPeakNow([string]$Root, [datetime]$Now) {
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $holPath = Join-Path $dir "feriados_cn.txt"
+  if ($Now.DayOfWeek -eq [System.DayOfWeek]::Saturday -or $Now.DayOfWeek -eq [System.DayOfWeek]::Sunday) { return $false }
+  if (Test-Path -LiteralPath $holPath -PathType Leaf) {
+    $day = $Now.ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
+    foreach ($l in [System.IO.File]::ReadAllLines($holPath, [System.Text.Encoding]::UTF8)) { if ((($l -split '#',2)[0]).Trim() -eq $day) { return $false } }
+  }
+  $h = $Now.Hour + ($Now.Minute / 60.0)
+  if ($Now.IsDaylightSavingTime()) { return (($h -ge 2 -and $h -lt 5) -or ($h -ge 7 -and $h -lt 11)) }
+  return (($h -ge 1 -and $h -lt 4) -or ($h -ge 6 -and $h -lt 10))
+}
+function Get-TaskPilotQuotaState([string]$Root, [datetime]$Now) {
+  $p = Join-Path (Get-TaskPilotHermesStateDir $Root) "quota.state"
+  $cls = "FREE"; $until = 0
+  if (Test-Path -LiteralPath $p -PathType Leaf) {
+    $parts = @(([System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)).Trim() -split '\s+')
+    if ($parts.Count -ge 2) {
+      $today = $Now.ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
+      if ($parts[1] -eq $today -and $parts[0] -eq "PAID") {
+        $cls = "PAID"
+        if ($parts.Count -ge 3) { [void][int64]::TryParse($parts[2], [ref]$until) }
+        $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+        if ($until -le 0) { $until = $nowE + 18000 }
+        if ($until -le $nowE) { $cls = "FREE"; $until = 0 }
+      }
+    }
+  }
+  return [pscustomobject]@{ Class = $cls; Until = $until }
+}
+function Set-TaskPilotQuotaState([string]$Root, [string]$Class, [int64]$Until = 0, [datetime]$Now = $null) {
+  if ($null -eq $Now) { $Now = Get-TaskPilotLisbonNow }
+  $p = Join-Path (Get-TaskPilotHermesStateDir $Root) "quota.state"
+  $day = $Now.ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
+  $text = if ($Class -eq "PAID") { "PAID " + $day + " " + [string]$Until } else { "FREE " + $day }
+  [System.IO.File]::WriteAllText($p, $text, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Add-TaskPilotCooldown([string]$Root, [string]$Scope, [int64]$UntilEpoch, [string]$Reason) {
+  $p = Join-Path (Get-TaskPilotHermesStateDir $Root) "cooldown"
+  $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  $lines = @()
+  if (Test-Path -LiteralPath $p -PathType Leaf) {
+    foreach ($l in [System.IO.File]::ReadAllLines($p, [System.Text.Encoding]::UTF8)) {
+      $a = $l.Trim() -split '\s+', 3
+      if ($a.Count -ge 2) { $u = 0; if ([int64]::TryParse($a[1], [ref]$u) -and $u -gt $nowE) { $lines += $l } }
+    }
+  }
+  $lines += ($Scope + " " + [string]$UntilEpoch + " " + $Reason)
+  [System.IO.File]::WriteAllText($p, (($lines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+}
+function Get-TaskPilotActiveHold([string]$Root, [string]$TaskId, [datetime]$Now) {
+  $p = Join-Path (Get-TaskPilotHermesStateDir $Root) "cooldown"
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return @() }
+  $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  $out = @(); $tid = if ($TaskId) { $TaskId.ToUpperInvariant() } else { "" }
+  foreach ($l in [System.IO.File]::ReadAllLines($p, [System.Text.Encoding]::UTF8)) {
+    $a = $l.Trim() -split '\s+', 3
+    if ($a.Count -lt 2) { continue }
+    $u = 0
+    if (-not [int64]::TryParse($a[1], [ref]$u) -or $u -le $nowE) { continue }
+    $scope = $a[0].ToUpperInvariant()
+    if ($scope -ne "ALL" -and ($tid -eq "" -or $scope -ne $tid)) { continue }
+    $reason = if ($a.Count -ge 3) { $a[2] } else { "cooldown" }
+    $out += [pscustomobject]@{ Scope = $scope; Until = $u; Reason = $reason }
+  }
+  return $out
+}
+function Select-TaskPilotModel([string]$Root, $Task, [datetime]$Now = $null) {
+  if ($null -eq $Now) { $Now = Get-TaskPilotLisbonNow }
+  $tid = [string](Get-TaskPilotProp $Task 'id' '')
+  $explicit = [string](Get-TaskPilotProp $Task 'model' '')
+  if ($explicit.Trim()) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $explicit.Trim(); Reason = "explicit model"; RetryAfterEpoch = 0 } }
+  $table = Get-TaskPilotModelTable $Root
+  $policy = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'normal')).Trim().ToLowerInvariant()
+  if ($policy -match 'free_ilimit|unlimited') { $policy = "free_unlimited" }
+  elseif ($policy -match 'free_diario|free_daily') { $policy = "free_daily" }
+  elseif ($policy -match '^pago$|^paid$|^go$') { $policy = "paid" }
+  else { $policy = "normal" }
+  $uModel = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelUnlimited' '')) "u"
+  if ($uModel) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $uModel; Reason = "task unlimited model"; RetryAfterEpoch = 0 } }
+  if (-not $table.Found) {
+    if ($policy -eq "normal" -and -not [string](Get-TaskPilotProp $Task 'modelFree' '') -and -not [string](Get-TaskPilotProp $Task 'modelGo' '')) {
+      return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = ""; Reason = "no model list configured"; RetryAfterEpoch = 0 }
+    }
+    return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "model list not found: " + $table.Path; RetryAfterEpoch = 0 }
+  }
+  $modePath = Join-Path (Get-TaskPilotHermesStateDir $Root) "mode"
+  $freeOnly = $false
+  if (Test-Path -LiteralPath $modePath -PathType Leaf) { $freeOnly = (([System.IO.File]::ReadAllText($modePath, [System.Text.Encoding]::UTF8)).Trim() -eq "free_only") }
+  $q = Get-TaskPilotQuotaState $Root $Now
+  $holds = @(Get-TaskPilotActiveHold $Root $tid $Now)
+  $taskHold = @($holds | Where-Object { $_.Scope -ne "ALL" })
+  if ($taskHold.Count -gt 0) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = ("hold " + $taskHold[0].Reason + " until " + [DateTimeOffset]::FromUnixTimeSeconds($taskHold[0].Until).LocalDateTime.ToString("yyyy-MM-dd HH:mm")); RetryAfterEpoch = $taskHold[0].Until } }
+  $allHold = @($holds | Where-Object { $_.Scope -eq "ALL" })
+  $forcePaid = $false; $blockFree = $false; $blockPaid = $false
+  foreach ($h in $allHold) {
+    $r = $h.Reason.ToLowerInvariant()
+    if ($r -match 'free') {
+      if ($policy -eq "free_daily") { $blockFree = $true }
+      elseif ($policy -eq "normal" -and -not $freeOnly) { $forcePaid = $true }
+      elseif ($policy -ne "paid" -and $policy -ne "free_unlimited") { $blockFree = $true }
+    } elseif ($r -match 'paid') {
+      if ($policy -ne "free_daily" -and $policy -ne "free_unlimited") { $blockPaid = $true }
+    } else { $blockFree = $true; $blockPaid = $true }
+  }
+  $peak = Test-TaskPilotPeakNow $Root $Now
+  $freeModel = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelFree' '')) "free"
+  if (-not $freeModel -and @($table.Free).Count -gt 0) { $freeModel = [string]$table.Free[0].Model }
+  $goModel = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelGo' '')) "go"
+  if (-not $goModel -and @($table.Go).Count -gt 0) { $goModel = [string]$table.Go[0].Model }
+  $unlModel = if (@($table.Unlimited).Count -gt 0) { [string]$table.Unlimited[0] } else { "" }
+  $isPeakBlocked = { param($m) if ($peak -and $m -match 'deepseek') { return $true } return $false }
+  if ($policy -eq "free_unlimited") {
+    if (-not $unlModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no unlimited model configured"; RetryAfterEpoch = 0 } }
+    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $unlModel; Reason = "policy free_unlimited"; RetryAfterEpoch = 0 }
+  }
+  if ($policy -eq "free_daily" -or $freeOnly) {
+    if ($q.Class -eq "PAID" -or $forcePaid) {
+      $until = if ($q.Until -gt 0) { $q.Until } else { [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) + 3600 }
+      return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free daily exhausted/held"; RetryAfterEpoch = $until }
+    }
+    if (-not $freeModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no free model configured"; RetryAfterEpoch = 0 } }
+    if (& $isPeakBlocked $freeModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free model blocked during peak"; RetryAfterEpoch = 0 } }
+    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $freeModel; Reason = "free_daily/free_only"; RetryAfterEpoch = 0 }
+  }
+  if ($policy -eq "paid") {
+    if ($freeOnly) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free_only mode blocks paid models"; RetryAfterEpoch = 0 } }
+    if (-not $goModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no Go model configured"; RetryAfterEpoch = 0 } }
+    if (& $isPeakBlocked $goModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "paid model blocked during peak"; RetryAfterEpoch = 0 } }
+    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $goModel; Reason = "policy paid"; RetryAfterEpoch = 0 }
+  }
+  $canFree = ($q.Class -ne "PAID") -and (-not $forcePaid) -and (-not $blockFree) -and $freeModel -and (-not (& $isPeakBlocked $freeModel))
+  if ($canFree) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $freeModel; Reason = "free"; RetryAfterEpoch = 0 } }
+  if ($blockPaid) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "paid models held"; RetryAfterEpoch = 0 } }
+  if ($goModel -and -not (& $isPeakBlocked $goModel)) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $goModel; Reason = "paid Go"; RetryAfterEpoch = 0 } }
+  return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no allowed model"; RetryAfterEpoch = 0 }
+}
+function Get-TaskPilotProvider([string]$Model) {
+  if ($Model -match '^([^/]+)/') { return $Matches[1].ToLowerInvariant() }
+  return "opencode"
+}
+function Get-TaskPilotLogVerdict([string]$LogPath, [string]$Provider = "") {
+  $res = [pscustomobject]@{ Verdict = "OK"; RetryMin = 0; Detail = "" }
+  if (-not $LogPath -or -not (Test-Path -LiteralPath $LogPath -PathType Leaf)) { return $res }
+  $lines = @()
+  try { $lines = [System.IO.File]::ReadAllLines($LogPath, [System.Text.Encoding]::UTF8) } catch { return $res }
+  $authRx = 'invalid credential|authentication failed|invalid api key|invalid_api_key|access token (?:expired|invalid)'
+  $authCtx = '(?:error|exception|401|unauthori[sz]ed|credential)'
+  $freeRx = 'free usage exceeded|free usage limit reached|subscribe to (?:opencode )?go|OpenCode Go is active\. Switch to an OpenCode Go model|FreeLimitGoActiveError'
+  $rateRx = 'rate limit exceeded|too many requests|quota exceeded|quota[_ ]exhausted|resource_exhausted|exceeded your current quota|http(?:/\d(?:\.\d)?)?\s+429\b|status(?:code)?\s*[:= ]\s*429\b|retry-after\s*[:= ]'
+  $runtimeCtx = 'stream error|level=error|AI_APICallError|error\.error=|^\s*Error:|HTTPError|HTTP/\d|status(?:code)?\s*[:= ]'
+  $hit = ""; $verdict = "OK"
+  foreach ($ln in $lines) {
+    if ($ln -imatch $authRx -and $ln -imatch $authCtx) { $verdict = "AUTH_ERROR"; $hit = $ln; break }
+  }
+  if ($verdict -eq "OK") {
+    foreach ($ln in $lines) {
+      if ($ln -imatch $freeRx -and ($ln -imatch $runtimeCtx -or $ln.Trim().ToLowerInvariant().StartsWith("free usage exceeded"))) { $verdict = "FREE_LIMIT"; $hit = $ln }
+      elseif ($ln -imatch $rateRx -and $ln -imatch $runtimeCtx) { $verdict = if ($Provider -eq "opencode-go") { "PAID_LIMIT" } else { "FREE_LIMIT" }; $hit = $ln }
+      elseif ($Provider -eq "nvidia" -and $ln -imatch 'content safety screening is temporarily unavailable' -and $ln -imatch $runtimeCtx) { $verdict = "FREE_LIMIT"; $hit = $ln }
+    }
+  }
+  $res.Verdict = $verdict; $res.Detail = if ($hit.Length -gt 240) { $hit.Substring(0, 240) } else { $hit }
+  if ($verdict -eq "FREE_LIMIT" -or $verdict -eq "PAID_LIMIT") {
+    $mins = 0
+    $tail = ($lines | Select-Object -Last 5) -join "`n"
+    foreach ($m in [regex]::Matches($tail, '(?i)retry(?:-|\s*)after\s*[:= ]\s*(\d+)')) { $v = [int]$m.Groups[1].Value; $s = $v } 
+    foreach ($m in [regex]::Matches($tail, '(?i)(?:retry|resets?|wait)\s+in\s+(\d+)\s*(s|sec|seconds?|m|min|minutes?|h|hours?)?')) {
+      $n = [int]$m.Groups[1].Value; $u = if ($m.Groups[2].Success) { $m.Groups[2].Value.ToLowerInvariant() } else { "s" }
+      $sec = if ($u.StartsWith("h")) { $n * 3600 } elseif ($u.StartsWith("m")) { $n * 60 } else { $n }
+      $mins = [Math]::Max($mins, [int][Math]::Ceiling($sec / 60.0))
+    }
+    if ($mins -le 0 -and $tail -match '(?i)retry(?:-|\s*)after\s*[:= ]\s*(\d+)') { $mins = [int][Math]::Ceiling(([int]$Matches[1]) / 60.0) }
+    $res.RetryMin = if ($mins -gt 0) { $mins + 5 } else { 300 }
+  }
+  return $res
+}
+function Update-TaskPilotQuotaAfterLimit([string]$Root, [string]$Verdict, [string]$Model, [string]$TaskId, [int]$RetryMin = 0) {
+  $now = Get-TaskPilotLisbonNow
+  $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  if ($RetryMin -le 0) { $RetryMin = 300 }
+  $until = $nowE + ([int64]$RetryMin * 60)
+  $provider = Get-TaskPilotProvider $Model
+  if ($Verdict -eq "FREE_LIMIT") {
+    Set-TaskPilotQuotaState $Root "PAID" $until $now
+    Add-TaskPilotCooldown $Root "ALL" $until "free rate limit"
+  } elseif ($Verdict -eq "PAID_LIMIT") {
+    Add-TaskPilotCooldown $Root "ALL" $until "paid rate limit"
+  }
+  return $until
+}
+function Get-TaskPilotBriefSimilarity([string]$NewText, [string]$OldText) {
+  $norm = {
+    param($t)
+    if ($null -eq $t) { return "" }
+    $x = [regex]::Replace($t, '\b[0-9a-f]{7,40}\b', '<sha>')
+    $x = [regex]::Replace($x, '\b\d+(?:\.\d+)?\b', '<n>')
+    $x = [regex]::Replace($x, '\s+', ' ').Trim().ToLowerInvariant()
+    return $x
+  }
+  $a = & $norm $NewText; $b = & $norm $OldText
+  if (-not $a -or -not $b) { return 0.0 }
+  if ($a -eq $b) { return 1.0 }
+  # Cheap normalized trigram Dice similarity (close enough to the old brief guard, no Python).
+  $ta = @(); for ($i = 0; $i -lt [Math]::Max(1, $a.Length - 2); $i++) { $ta += $a.Substring($i, [Math]::Min(3, $a.Length - $i)) }
+  $tb = @(); for ($i = 0; $i -lt [Math]::Max(1, $b.Length - 2); $i++) { $tb += $b.Substring($i, [Math]::Min(3, $b.Length - $i)) }
+  $ca = @{}; foreach ($x in $ta) { $ca[$x] = [int]$ca[$x] + 1 }
+  $cb = @{}; foreach ($x in $tb) { $cb[$x] = [int]$cb[$x] + 1 }
+  $inter = 0; foreach ($k in $ca.Keys) { if ($cb.ContainsKey($k)) { $inter += [Math]::Min($ca[$k], $cb[$k]) } }
+  if (($ta.Count + $tb.Count) -eq 0) { return 0.0 }
+  return [Math]::Round((2.0 * $inter) / ($ta.Count + $tb.Count), 3)
+}

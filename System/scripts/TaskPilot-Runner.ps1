@@ -25,6 +25,7 @@ if ([string]::IsNullOrWhiteSpace($Root)) {
   $Root = [System.IO.Path]::GetFullPath($Root)
 }
 . (Join-Path $PSScriptRoot "TaskPilot-Core.ps1")
+. (Join-Path $PSScriptRoot "TaskPilot-Models.ps1")
 if (-not (Test-Path -LiteralPath (Join-Path $Root "System/index.html") -PathType Leaf)) { throw ("System/index.html not found in TaskPilot root: " + $Root) }
 
 function Get-RunnerNowText { return (Get-Date).ToString("yyyy-MM-dd HH:mm", $Inv) }
@@ -72,6 +73,10 @@ function Test-RunnerPeakNow($Policy, [datetime]$Now) {
   return ($t -ge $s -or $t -lt $e)
 }
 function Get-RunnerPolicyHold($Task, $Policy, [datetime]$Now) {
+  $nb = [string](Get-TaskPilotProp $Task 'notBefore' '')
+  if ($nb) { try { $d = [datetime]::ParseExact($nb.Substring(0, [Math]::Min(10, $nb.Length)), 'yyyy-MM-dd', $Inv); if ($d.Date -gt $Now.Date) { return ("not before " + $nb) } } catch { } }
+  $ra = [string](Get-TaskPilotProp $Task 'retryAfter' '')
+  if ($ra) { $parsed = [datetime]::MinValue; if ([datetime]::TryParse($ra, $Inv, [System.Globalization.DateTimeStyles]::None, [ref]$parsed) -and $parsed -gt $Now) { return ("retry after " + $ra) } }
   $pk = Get-TaskPilotProp $Policy "peak" $null
   if ($null -ne $pk -and (Test-RunnerPeakNow $Policy $Now)) {
     if (ConvertTo-TaskPilotBool (Get-TaskPilotProp $pk "skipDuringPeak" $false)) { return "peak" }
@@ -159,7 +164,7 @@ $script:RunnerFinish = {
   Set-TaskPilotProp $task 'state' $state
   Set-TaskPilotProp $task 'updatedAt' $now
   Set-TaskPilotProp $task 'checkpointReady' $false
-  Set-TaskPilotProp $task 'retryAfter' ''
+  Set-TaskPilotProp $task 'retryAfter' $(if ($ctx.retryAfter) { [string]$ctx.retryAfter } else { '' })
   if ($ctx.success) {
     Set-TaskPilotProp $task 'missing' ''
     Set-TaskPilotProp $task 'checkpoint' ''
@@ -198,6 +203,17 @@ function Invoke-RunnerTask($Task, $Agent) {
   $agentName = [string](Get-TaskPilotProp $Agent 'name' $id)
   $agentId = [string](Get-TaskPilotProp $Agent 'id' '')
   $model = [string](Get-TaskPilotProp $Task 'model' '')
+  $hasPolicy = [string](Get-TaskPilotProp $Task 'modelFree' '') -or [string](Get-TaskPilotProp $Task 'modelGo' '') -or [string](Get-TaskPilotProp $Task 'modelUnlimited' '') -or ([string](Get-TaskPilotProp $Task 'modelPolicy' 'normal') -ne 'normal')
+  if (-not $model.Trim() -and $hasPolicy) {
+    $ms = Select-TaskPilotModel $Root $Task
+    if (-not $ms.Ok) {
+      if ($DryRun) { [Console]::Out.WriteLine("TaskPilot-Runner: HOLD " + $id + " - " + $ms.Reason); return $false }
+      Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | HOLD | " + $ms.Reason)
+      Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = 'HOLD'; message = $ms.Reason })
+      return $false
+    }
+    if ($ms.Model) { $model = $ms.Model }
+  }
   $exe = Find-TaskPilotAgentCommand $Root $Agent
   if (-not $exe) {
     $msg = 'Agent ' + $agentName + ' command not found on this machine'
@@ -247,11 +263,23 @@ function Invoke-RunnerTask($Task, $Agent) {
   $logText = "Task: $id`nAgent: $agentName`nModel: $model`nExecutable: $exe`nStarted: " + (Get-RunnerNowText) + "`nExitCode: " + $res.ExitCode + "`nTimedOut: " + $res.TimedOut + "`nCanceled: " + $res.Canceled + "`n`n--- PROMPT ---`n$prompt`n`n--- STDOUT ---`n" + $res.StdOut + "`n--- STDERR ---`n" + $res.StdErr + "`n"
   Write-TaskPilotUtf8 (Join-Path $Root $logRel) $logText
   $success = (-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0)
+  $rateLimited = $false; $rateVerdict = ''; $retryAfter = ''
+  if (-not $success -and -not $res.TimedOut -and -not $res.Canceled) {
+    $lv = Get-TaskPilotLogVerdict (Join-Path $Root $logRel) (Get-TaskPilotProvider $model)
+    if ($lv.Verdict -eq 'FREE_LIMIT' -or $lv.Verdict -eq 'PAID_LIMIT') {
+      $rateLimited = $true; $rateVerdict = $lv.Verdict
+      $until = Update-TaskPilotQuotaAfterLimit $Root $lv.Verdict $model $id $lv.RetryMin
+      if ($lv.Verdict -eq 'PAID_LIMIT') { $retryAfter = (Get-TaskPilotLisbonNow).AddMinutes($lv.RetryMin).ToString('yyyy-MM-dd HH:mm', $Inv) }
+    }
+  }
   $review = ConvertTo-TaskPilotBool (Get-TaskPilotProp $Task 'requiresReview' $false)
-  $newState = if ($res.Canceled) { 'REOPEN' } elseif ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } else { 'BLOCKED' }
+  $newState = if ($res.Canceled) { 'REOPEN' } elseif ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } elseif ($rateLimited) { 'REOPEN' } else { 'BLOCKED' }
   $missing = ''
   $lastMsg = ''
-  if ($res.Canceled) {
+  if ($rateLimited) {
+    $lastMsg = 'Agent ' + $agentName + ' rate limited (' + $rateVerdict + '); will retry with policy model - log ' + $logRel
+    $missing = $lastMsg
+  } elseif ($res.Canceled) {
     $lastMsg = 'Agent ' + $agentName + ' cancelled by user - log ' + $logRel
   } elseif ($success) {
     $lastMsg = 'Agent ' + $agentName + ' finished' + $(if ($review) { ' (waiting review)' } else { '' }) + ' - log ' + $logRel
@@ -284,7 +312,7 @@ function Invoke-RunnerTask($Task, $Agent) {
       }
     }
   }
-  [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = $newState; success = $success; missing = $missing; message = $lastMsg; output = $outputVal })
+  [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = $newState; success = $success; missing = $missing; message = $lastMsg; output = $outputVal; retryAfter = $retryAfter })
   [void](Sync-TaskPilotHandovers -Root $Root)
   Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | " + $newState + " | " + $lastMsg + " | " + $logRel)
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = $newState; exitCode = $res.ExitCode; timedOut = $res.TimedOut; log = $logRel })

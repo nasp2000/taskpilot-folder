@@ -136,12 +136,18 @@ function Parse-TarefasTasks([string]$Dir, [hashtable]$ModelMap, [hashtable]$Sess
     $modelFree = Get-MetaValue $meta '^modelo free$'
     $modelGo = Get-MetaValue $meta '^(modelo pago|modelo go)$'
     $modelAny = Get-MetaValue $meta '^modelo$'
-    $modelRaw = if ($modelFree) { $modelFree } elseif ($modelGo) { $modelGo } else { $modelAny }
+    $modelUnlimited = Clean-Cell (Get-MetaValue $meta '^modelo ilimitado$')
+    $modelRaw = $modelAny
     $model = Resolve-ModelId $modelRaw $ModelMap
     $last = (Get-MetaValue $meta '^ultimo avanco$').Trim()
     $missingRaw = (Get-MetaValue $meta '^falta').Trim()
     $tag = (Get-MetaValue $meta '^etiqueta$').Trim()
     $policy = (Get-MetaValue $meta '^politica$').Trim()
+    $policyNorm = "normal"
+    $pl = $policy.ToLowerInvariant()
+    if ($pl -match 'free.*ilimit|unlimited') { $policyNorm = "free_unlimited" }
+    elseif ($pl -match 'free.*di|free_only|diario') { $policyNorm = "free_daily" }
+    elseif ($pl -match '^pago$|^paid$|^go$') { $policyNorm = "paid" }
     $folder = ConvertTo-TaskPilotCleanFolder $DefaultFolder
     $notesParts = @("Imported from Tarefas $srcId")
     if ($rawState) { $notesParts += ("Tarefas state=" + $rawState) }
@@ -155,6 +161,7 @@ function Parse-TarefasTasks([string]$Dir, [hashtable]$ModelMap, [hashtable]$Sess
       Agent = $DefaultAgent; Model = $model; Session = $session; Folder = $folder
       Request = $request; Notes = $notes; LastProgress = $last; Missing = $(if ($state -eq "BLOCKED") { $(if ($missingRaw) { $missingRaw } else { $last }) } else { "" })
       RawState = $rawState; Tag = $tag; Policy = $policy
+      ModelPolicy = $policyNorm; ModelFree = (Resolve-ModelId (Clean-Cell $modelFree) $ModelMap); ModelGo = (Resolve-ModelId (Clean-Cell $modelGo) $ModelMap); ModelUnlimited = (Resolve-ModelId $modelUnlimited $ModelMap)
     }
     [void]$items.Add($item)
   }
@@ -188,6 +195,10 @@ $script:ImportMutator = {
         Set-TaskPilotProp $existing 'agent' $spec.Agent
         Set-TaskPilotProp $existing 'model' $spec.Model
         Set-TaskPilotProp $existing 'session' $spec.Session
+        Set-TaskPilotProp $existing 'modelPolicy' $spec.ModelPolicy
+        Set-TaskPilotProp $existing 'modelFree' $spec.ModelFree
+        Set-TaskPilotProp $existing 'modelGo' $spec.ModelGo
+        Set-TaskPilotProp $existing 'modelUnlimited' $spec.ModelUnlimited
         Set-TaskPilotProp $existing 'notes' $spec.Notes
         Set-TaskPilotProp $existing 'lastProgress' $spec.LastProgress
         Set-TaskPilotProp $existing 'missing' $spec.Missing
@@ -197,7 +208,7 @@ $script:ImportMutator = {
       } else { [void]$skipped.Add($spec.SourceId) }
       continue
     }
-    $props = @{ title = $spec.Title; folder = $spec.Folder; request = $spec.Request; agent = $spec.Agent; model = $spec.Model; session = $spec.Session; priority = $spec.Priority }
+    $props = @{ title = $spec.Title; folder = $spec.Folder; request = $spec.Request; agent = $spec.Agent; model = $spec.Model; session = $spec.Session; priority = $spec.Priority; modelPolicy = $spec.ModelPolicy; modelFree = $spec.ModelFree; modelGo = $spec.ModelGo; modelUnlimited = $spec.ModelUnlimited }
     $task = New-TaskPilotTask $data $props $ctx.root
     $wanted = "T" + $spec.Number
     if ($spec.Number -gt 0 -and $null -eq (Find-TaskPilotTask $data $wanted)) { Set-TaskPilotProp $task 'id' $wanted }

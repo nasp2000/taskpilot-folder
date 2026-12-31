@@ -141,6 +141,10 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   $agent = if ($Props.ContainsKey('agent') -and -not [string]::IsNullOrWhiteSpace([string]$Props['agent'])) { ([string]$Props['agent']).Trim() } else { 'copilot' }
   $model = if ($Props.ContainsKey('model') -and $Props['model']) { ([string]$Props['model']).Trim() } else { '' }
   $session = if ($Props.ContainsKey('session') -and $Props['session']) { ([string]$Props['session']).Trim() } else { '' }
+  $modelPolicy = if ($Props.ContainsKey('modelPolicy') -and $Props['modelPolicy']) { ([string]$Props['modelPolicy']).Trim() } else { 'normal' }
+  $modelFree = if ($Props.ContainsKey('modelFree') -and $Props['modelFree']) { ([string]$Props['modelFree']).Trim() } else { '' }
+  $modelGo = if ($Props.ContainsKey('modelGo') -and $Props['modelGo']) { ([string]$Props['modelGo']).Trim() } else { '' }
+  $modelUnlimited = if ($Props.ContainsKey('modelUnlimited') -and $Props['modelUnlimited']) { ([string]$Props['modelUnlimited']).Trim() } else { '' }
   $id = Get-TaskPilotNextId $Data
   $task = [pscustomobject]([ordered]@{
     id = $id
@@ -176,6 +180,10 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
     agent = $agent
     model = $model
     session = $session
+    modelPolicy = $modelPolicy
+    modelFree = $modelFree
+    modelGo = $modelGo
+    modelUnlimited = $modelUnlimited
   })
   $list = New-Object System.Collections.ArrayList
   foreach ($t in @(Get-TaskPilotTasks $Data)) { [void]$list.Add($t) }
@@ -184,7 +192,7 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   return $task
 }
 function Get-TaskPilotSummary($Task) {
-  $keys = @('id','title','template','state','type','folder','tools','requester','priority','notBefore','request','criteria','reopenNote','output','lastProgress','missing','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','createdAt','updatedAt','requiresReview','agent','model','session')
+  $keys = @('id','title','template','state','type','folder','tools','requester','priority','notBefore','request','criteria','reopenNote','output','lastProgress','missing','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','createdAt','updatedAt','requiresReview','agent','model','session','modelPolicy','modelFree','modelGo','modelUnlimited')
   $o = [ordered]@{}
   foreach ($k in $keys) { $o[$k] = Get-TaskPilotProp $Task $k $null }
   return $o

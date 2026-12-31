@@ -119,7 +119,9 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok (@($agents | Where-Object { $_.id -eq 'opencode' -and $_.kind -eq 'cli' -and @($_.platforms) -contains 'windows' -and @($_.platforms) -contains 'linux' }).Count -eq 1) "opencode registry is CLI Windows+Linux"
   Test-Ok ($h.Contains('id="agent-panel"') -and $h.Contains('/api/agent-run') -and $h.Contains('/api/agent-status')) "agent panel and API endpoints referenced in System/index.html"
   Test-Ok ($h.Contains('https://github.com/nasp2000/taskpilot-folder')) "footer repository link present"
-  Test-Ok ($h.Contains('class="foot-contrib"') -and $h.Contains('Contribua no GitHub para desenvolver o projeto') -and $h.Contains('CONTRIBUTING.md')) "footer has right-aligned contribution invitation"
+  Test-Ok ($h.Contains('class="foot-contrib"') -and $h.Contains('Contribute on GitHub to help develop the project') -and $h.Contains('CONTRIBUTING.md')) "footer has right-aligned contribution invitation"
+  Test-Ok ($h.Contains('--header-bg: var(--footer-bg)') -and $h.Contains('since 2026')) "header uses footer blue and footer shows since 2026"
+  Test-Ok ($h.Contains('Settings saved. Schedule configured') -and $h.Contains('Warning: local changes you made to TaskPilot are lost on update.') -and -not $h.Contains('Definições guardadas')) "footer notifications are in English"
   Test-Ok (Test-Path -LiteralPath (Join-Path $Root "CONTRIBUTING.md")) "CONTRIBUTING.md present"
   Test-Ok ((Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Windows.vbs")) -and (Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Linux.sh")) -and -not (Test-Path -LiteralPath (Join-Path $Root "index.html"))) "root launchers exist and index.html moved to System/"
   Test-Ok ($h.Contains('id="update-box"') -and $h.Contains('/api/update') -and $h.Contains('TaskPilot updates') -and $h.Contains('id="btn-update-now"') -and $h.Contains('id="s-updates"') -and $h.Contains('id="update-warning"') -and -not $h.Contains('id="btn-update-check"')) "settings expose one update button, updates checkbox and local-changes warning"
@@ -128,6 +130,7 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok ($h.Contains('class="schedule hidden" id="schedule-card"') -and $h.Contains('function activeDefaultAgentId()') -and $h.Contains("classList.toggle('hidden', !show)") -and $h.Contains('id="s-mode-label"')) "Copilot schedule card hidden unless Copilot is the active default agent"
   Test-Ok ($h.Contains('id="btn-schedule"') -and $h.Contains('>Settings</button>')) "settings button available independently of Copilot schedule card"
   Test-Ok ($h.Contains('lastBridgeHash') -and $h.Contains('baseHash: cur.data.hash') -and $h.Contains('location.reload()')) "stale post-update page cannot overwrite new source and update reloads"
+  Test-Ok ($h.Contains('id="s-theme"') -and -not $h.Contains('id="btn-theme"') -and $h.Contains('#btn-schedule { margin-left: auto; }') -and $h.Contains('justify-content: flex-start;') -and $h.Contains('input[type="time"]::-webkit-calendar-picker-indicator')) "theme option is inside settings, header actions left with Settings right, dark clock icon white"
   Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
   Test-Ok ($h.Contains('TaskPilot-folder') -and $h.Contains('Work') -and $h.Contains('same structure')) "banner shows TaskPilot-folder and Work struct caption"
   $softFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root "System/Software") -Force | Where-Object { $_.Name -ne 'README.md' })
@@ -737,6 +740,50 @@ Write-Output ("exit=" + $res.ExitCode + ";err=" + $res.StdErr)
 '@
   $res = Invoke-TestScript $probe @()
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "exit=2" -and $res.StdOut -match "Updates are disabled in Settings") "Core update guard blocks manual API update when disabled"
+}
+
+Test-Run "Hermes orchestrator CLI, model policy, gate and clean sync" {
+  $r = New-TempRoot
+  $hermesScript = Join-Path $r "System/scripts/TaskPilot-Hermes.ps1"
+  $hh = Join-Path $r "fake-hermes"; [void](New-Item -ItemType Directory -Force -Path (Join-Path $hh "cron"))
+  Write-TestText (Join-Path $hh "cron/jobs.json") '{"jobs":[{"id":"legacy1","name":"tarefas-tick","enabled":true,"skills":["joana-email"],"deliver":"telegram:1","workdir":"/old","prompt":"old tarefas"}],"updated_at":""}'
+  $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "install-job", "-HermesHome", $hh)
+  $j = Get-Content -Raw -LiteralPath (Join-Path $hh "cron/jobs.json") | ConvertFrom-Json
+  $legacy = @($j.jobs | Where-Object { $_.id -eq "legacy1" })[0]
+  $job = @($j.jobs | Where-Object { $_.name -eq "taskpilot-tick" })[0]
+  Test-Ok ($res.ExitCode -eq 0 -and $legacy.prompt -eq "old tarefas" -and $legacy.workdir -eq "/old" -and $job.enabled -eq $false -and $job.workdir -eq $r -and $job.prompt -match "TaskPilot" -and (@($job.skills) -contains "joana-email")) "install-job adds taskpilot job without touching legacy Tarefas job"
+  $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "install-job", "-HermesHome", $hh, "-Enable")
+  $j = Get-Content -Raw -LiteralPath (Join-Path $hh "cron/jobs.json") | ConvertFrom-Json
+  $job = @($j.jobs | Where-Object { $_.name -eq "taskpilot-tick" })[0]
+  Test-Ok ($res.ExitCode -eq 0 -and $job.enabled -eq $true -and @($j.jobs).Count -eq 2) "install-job updates existing TaskPilot job and preserves skills"
+  $stDir = Join-Path $r "System/state/hermes"; [void](New-Item -ItemType Directory -Force -Path $stDir)
+  Write-TestText (Join-Path $stDir "opencode_llms.md") ("# t`n## Free`n| Sel | # | Model | ID | Source |`n|---|---|---|---|---|`n| 1 | 1 | Free One | free-one | google |`n## Go`n| Sel | # | Model | ID | Incluidos | Entrada | Saida |`n|---|---|---|---|---|---|---|`n| 1 | 2 | Go One | go-one | 100 | 0.1 | 0.2 |`n")
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Policy task","folder":"X","request":"x","agent":"opencode","modelPolicy":"normal"}'))
+  $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T1")
+  $qj = $q.StdOut | ConvertFrom-Json
+  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "google/free-one") "qget selects free model first"
+  [void](Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "mark-limit", "-Verdict", "FREE_LIMIT", "-RetryMin", "30"))
+  $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T1")
+  $qj = $q.StdOut | ConvertFrom-Json
+  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode-go/go-one") "qget switches to Go after free limit"
+  $el = (Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "eligible")).StdOut | ConvertFrom-Json
+  Test-Ok (@($el).Count -ge 1) "eligible lists runnable task"
+  $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "gate", "-GateAction", "acquire", "-Lane", "build", "-Id", "T1", "-ProcessId", [string]$PID)
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "ACQUIRED build T1") "gate acquires build lane"
+  $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "gate", "-GateAction", "acquire", "-Lane", "pipe", "-Id", "T2", "-ProcessId", [string]$PID)
+  Test-Ok ($res.ExitCode -eq 3 -and $res.StdOut -match "BLOCKED") "gate keeps build/pipe mutually exclusive"
+  $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "gate", "-GateAction", "release", "-Lane", "build", "-Id", "T1")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "RELEASED") "gate releases build lane"
+  $bf = Join-Path $r "brief.txt"; Write-TestText $bf "same brief text 123"
+  $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "brief-similarity", "-Brief", $bf, "-PreviousBrief", $bf)
+  Test-Ok ($res.ExitCode -eq 1 -and ($res.StdOut | ConvertFrom-Json).similarity -ge 0.99) "brief similarity blocks repeated brief"
+  $u = New-TempRoot
+  [void](Invoke-TestScript (Join-Path $u "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $u, "-Command", "add", "-Json", '{"title":"Keep sync task","folder":"X","request":"x"}'))
+  Write-TestText (Join-Path $u "README.md") "# stale local readme`n"
+  Write-TestText (Join-Path $u "Work/keep.txt") "keep"
+  $res = Invoke-TestScript (Join-Path $Root "System/scripts/Sync-TaskPilot.ps1") @("-SourceDir", $Root, "-TargetDir", $u)
+  $uh = Get-Content -Raw -LiteralPath (Join-Path $u "System/index.html")
+  Test-Ok ($res.ExitCode -eq 0 -and -not (Get-Content -Raw -LiteralPath (Join-Path $u "README.md")).Contains("stale local") -and (Test-Path -LiteralPath (Join-Path $u "Work/keep.txt")) -and $uh.Contains("Keep sync task") -and (Test-Path -LiteralPath (Join-Path $u "System/scripts/Sync-TaskPilot.ps1"))) "sync updates source while preserving target tasks and Work files"
 }
 
 Test-Run "Portable paths with spaces/apostrophe and tools policy" {
