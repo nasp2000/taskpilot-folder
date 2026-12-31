@@ -1,7 +1,7 @@
 # TaskPilot automations — agent guide
 
 ## Scope rule
-TaskPilot automates requests/tasks and generates deliverables/software only. One agent integration surface: TaskPilot MCP. External integrations (email/IMAP/SMTP, Telegram/Teams/Slack, webhooks, intake relays, polling, housekeeping) are configured and executed by the external agent/orchestrator (e.g. Hermes/Joana), not inside TaskPilot.
+TaskPilot automates requests/tasks and generates deliverables/software only. One agent integration surface only: TaskPilot MCP. TaskPilot defines the task and owns schedule/wake-up; the agent executes via MCP. External integrations (email/IMAP/SMTP, Telegram/Teams/Slack, webhooks, intake relays, polling, housekeeping) are configured and executed by the external agent/orchestrator (e.g. Hermes/Joana), not inside TaskPilot.
 
 # Optional execution agents (Copilot / OpenCode / future agents)
 
