@@ -34,6 +34,19 @@ function Write-Utf8([string]$Path, [string]$Text) {
   [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
 }
 function Get-NowText { return (Get-Date).ToString("yyyy-MM-dd HH:mm", $Inv) }
+function Copy-TaskPilotUpdateFile([string]$Source, [string]$Destination) {
+  $parent = Split-Path -Parent $Destination
+  if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $parent) }
+  if (Test-Path -LiteralPath $Destination -PathType Leaf) {
+    try {
+      $attrs = [int][System.IO.File]::GetAttributes($Destination)
+      $mask = [int][System.IO.FileAttributes]::ReadOnly -bor [int][System.IO.FileAttributes]::Hidden -bor [int][System.IO.FileAttributes]::System
+      $newAttrs = $attrs -band (-bnot $mask)
+      if ($newAttrs -ne $attrs) { [System.IO.File]::SetAttributes($Destination, [System.IO.FileAttributes]$newAttrs) }
+    } catch { }
+  }
+  [System.IO.File]::Copy($Source, $Destination, $true)
+}
 function Get-BlockMatch([string]$Html) { return [regex]::Match($Html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>') }
 function Get-FileSha([string]$Path) {
   $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -218,18 +231,16 @@ try {
       $existed = Test-Path -LiteralPath $dst -PathType Leaf
       if ($existed) {
         $bpath = Join-Path $backupDir $rel
-        $bparent = Split-Path -Parent $bpath
-        if ($bparent -and -not (Test-Path -LiteralPath $bparent -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $bparent) }
-        [System.IO.File]::Copy($dst, $bpath, $true)
+        Copy-TaskPilotUpdateFile $dst $bpath
       }
-      [System.IO.File]::Copy($src, $dst, $true)
+      Copy-TaskPilotUpdateFile $src $dst
       if (-not $onWindows -and $rel.EndsWith(".sh")) { try { & chmod +x $dst 2>$null } catch { } }
       $applied += [pscustomobject]@{ Rel = $rel; Existed = $existed; Backup = $(if ($existed) { Join-Path $backupDir $rel } else { "" }) }
     }
   } catch {
     foreach ($item in $applied) {
       try {
-        if ($item.Existed) { [System.IO.File]::Copy($item.Backup, (Join-Path $Root $item.Rel), $true) }
+        if ($item.Existed) { Copy-TaskPilotUpdateFile $item.Backup (Join-Path $Root $item.Rel) }
         else { Remove-Item -LiteralPath (Join-Path $Root $item.Rel) -Force -ErrorAction SilentlyContinue }
       } catch { }
     }
@@ -250,7 +261,7 @@ try {
   if ($legacyUsed -and (Test-Path -LiteralPath (Join-Path $Root "System/index.html") -PathType Leaf) -and (Test-Path -LiteralPath $legacyIndex -PathType Leaf)) {
     try {
       $lb = Join-Path $backupDir "index.html.legacy"
-      [System.IO.File]::Copy($legacyIndex, $lb, $true)
+      Copy-TaskPilotUpdateFile $legacyIndex $lb
       Remove-Item -LiteralPath $legacyIndex -Force
     } catch { }
   }

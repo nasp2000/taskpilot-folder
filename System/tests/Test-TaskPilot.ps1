@@ -606,6 +606,7 @@ Test-Run "Self-update from local archive preserves user data" {
     try {
       $entries = @{
         "taskpilot-folder-main/README.md" = "# UPDATED NATIVE`n";
+        "taskpilot-folder-main/.gitignore" = "# UPDATED GITIGNORE`n";
         "taskpilot-folder-main/System/index.html" = $newIndex;
         "taskpilot-folder-main/System/scripts/TaskPilot-Watch.ps1" = (Get-Content -Raw -LiteralPath (Join-Path $r "System/scripts/TaskPilot-Watch.ps1"));
         "taskpilot-folder-main/Work/evil.txt" = "EVIL";
@@ -622,10 +623,16 @@ Test-Run "Self-update from local archive preserves user data" {
   $res = Invoke-TestScript $upd @("-Root", $r, "-ArchivePath", $zip, "-CommitSha", "native123", "-DryRun")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "would update") "self-update dry-run reports change"
   Test-Ok (-not (Get-Content -Raw -LiteralPath (Join-Path $r "README.md")).Contains("UPDATED NATIVE")) "self-update dry-run writes nothing"
+  $giPath = Join-Path $r ".gitignore"
+  if ($script:TestIsWin) {
+    $giAttrs = [int][System.IO.File]::GetAttributes($giPath)
+    [System.IO.File]::SetAttributes($giPath, [System.IO.FileAttributes]($giAttrs -bor [int][System.IO.FileAttributes]::ReadOnly -bor [int][System.IO.FileAttributes]::Hidden))
+  }
   $res = Invoke-TestScript $upd @("-Root", $r, "-ArchivePath", $zip, "-CommitSha", "native123")
   Test-Ok ($res.ExitCode -eq 0 -and (Get-Content -Raw -LiteralPath (Join-Path $r "README.md")).Contains("UPDATED NATIVE")) "self-update applies source README"
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   Test-Ok ($html.Contains($marker) -and $html.Contains("Keep me")) "self-update merges new index with local tasks"
+  Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r ".gitignore")).Contains("UPDATED GITIGNORE")) "self-update replaces read-only/hidden .gitignore on Windows"
   Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r "System/state/work-ledger.json")).Contains('"schema"')) "self-update preserves work-ledger state"
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "Work/evil.txt"))) "self-update does not write Work files"
   $st = Get-Content -Raw -LiteralPath (Join-Path $r "System/state/update-state.json") | ConvertFrom-Json
