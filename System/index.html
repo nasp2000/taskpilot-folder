@@ -484,11 +484,11 @@
   <div class="wrap go-usage hidden" id="go-usage" aria-live="polite"></div>
   <div class="wrap head-row">
     <div class="head-actions">
-      <span id="autosave" class="autosave off" aria-live="polite">save once to enable auto-save</span>
+      <span id="autosave" class="autosave off" aria-live="polite" title="Auto-save status: open through the TaskPilot launcher or web page to enable saving">save once to enable auto-save</span>
       <span id="dirty" class="dirty hidden" aria-live="polite">unsaved changes</span>
-      <button id="btn-new" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>New request</button>
-      <button id="btn-prompt" class="btn on-dark" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg>Copy prompt</button>
-      <button id="btn-reload" class="btn on-dark" type="button"><svg class="ic" aria-hidden="true"><use href="#i-reload"></use></svg>Reload</button>
+      <button id="btn-new" class="btn primary" type="button" title="Create a new task request"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>New request</button>
+      <button id="btn-prompt" class="btn on-dark" type="button" title="Copy a ready-to-paste prompt for an agent: rules, schedule and queued tasks"><svg class="ic" aria-hidden="true"><use href="#i-copy"></use></svg>Copy prompt</button>
+      <button id="btn-reload" class="btn on-dark" type="button" title="Reload the board and pick up external changes"><svg class="ic" aria-hidden="true"><use href="#i-reload"></use></svg>Reload</button>
       <button id="btn-models" class="btn on-dark hidden" type="button" title="Models and fallback">Models &amp; fallback</button>
       <button id="btn-schedule" class="btn on-dark" type="button" title="TaskPilot settings">Settings</button>
     </div>
@@ -706,9 +706,9 @@
       </div>
     </details>
     <div class="dlg-foot">
-      <button type="button" id="btn-delete" class="btn danger hidden"><svg class="ic" aria-hidden="true"><use href="#i-trash"></use></svg>Delete task</button>
-      <button type="button" id="btn-cancel" class="btn">Cancel</button>
-      <button type="submit" class="btn primary">Save task</button>
+      <button type="button" id="btn-delete" class="btn danger hidden" title="Delete this task (only NEW tasks can be deleted)"><svg class="ic" aria-hidden="true"><use href="#i-trash"></use></svg>Delete task</button>
+      <button type="button" id="btn-cancel" class="btn" title="Close without saving">Cancel</button>
+      <button type="submit" class="btn primary" title="Save this task to System/index.html">Save task</button>
     </div>
   </form>
 </dialog>
@@ -716,7 +716,7 @@
 <dialog id="sched-dlg" aria-labelledby="sched-dlg-title">
   <div class="dlg-head">
     <h2 id="sched-dlg-title">TaskPilot settings</h2>
-    <button type="button" class="dlg-x" id="sched-x" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
+    <button type="button" class="dlg-x" id="sched-x" aria-label="Close" title="Close settings"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
   </div>
   <form id="sched-form">
     <div class="sched-col">
@@ -809,8 +809,8 @@
     </div>
     <p class="sched-help">Local time, start inclusive, end exclusive. End before start crosses midnight. Read by TaskPilot.</p>
     <div class="dlg-foot">
-      <button type="button" id="s-cancel" class="btn">Cancel</button>
-      <button type="submit" class="btn primary">Save settings</button>
+      <button type="button" id="s-cancel" class="btn" title="Close settings without saving">Cancel</button>
+      <button type="submit" class="btn primary" title="Save settings and apply schedule/services">Save settings</button>
     </div>
   </form>
 </dialog>
@@ -818,7 +818,7 @@
 <dialog id="models-dlg" aria-labelledby="models-title">
   <div class="dlg-head">
     <h2 id="models-title">Models &amp; fallback</h2>
-    <button type="button" class="dlg-x" id="models-x" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
+    <button type="button" class="dlg-x" id="models-x" aria-label="Close" title="Close models and fallback"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
   </div>
   <div class="models-wrap">
     <div class="models-toolbar">
@@ -3339,7 +3339,7 @@
             if (j === 0 && isSel) {
               var id = cells.length > 3 ? stripMd(cells[3]) : '';
               var val = /^\d+$/.test(stripMd(cells[0])) ? stripMd(cells[0]) : '';
-              tr += '<td><input class="selin" type="number" min="1" max="99" value="' + esc(val) + '" data-id="' + esc(id) + '" placeholder="-"></td>';
+              tr += '<td><input class="selin" type="number" min="1" max="99" value="' + esc(val) + '" data-id="' + esc(id) + '" placeholder="-" title="Selection preference (1 = first; blank = not selected)"></td>';
             } else { tr += '<td>' + esc(stripMd(cells[j])) + '</td>'; }
           }
           rowsHtml += '<tr>' + tr + '</tr>'; i++;
@@ -3501,6 +3501,50 @@
 
   populateTemplates();
   buildMaintDays();
+  function tooltipForElement(el) {
+    if (!el || !el.closest) return '';
+    if (el.getAttribute && el.getAttribute('data-tip')) return el.getAttribute('data-tip');
+    var tag = (el.tagName || '').toLowerCase();
+    if (tag === 'button' || tag === 'a' || tag === 'summary') {
+      return (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    }
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+      var lbl = '';
+      if (el.id) { var l = document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(el.id) : el.id) + '"]'); if (l) lbl = l.textContent; }
+      if (!lbl) { var pl = el.closest('label'); if (pl) lbl = pl.textContent; }
+      if (!lbl) { var fld = el.closest('.fld'); if (fld) { var fl = fld.querySelector('label'); if (fl) lbl = fl.textContent; } }
+      lbl = (lbl || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim();
+      if (el.type === 'checkbox' || el.type === 'radio') { if (!lbl) lbl = (el.value || 'Toggle option'); }
+      return lbl.slice(0, 180);
+    }
+    return '';
+  }
+  function applyTooltip(el) {
+    if (!el || el.nodeType !== 1 || el.hasAttribute('title')) return;
+    var tip = tooltipForElement(el);
+    if (tip) el.setAttribute('title', tip);
+  }
+  function applyAllTooltips(root) {
+    var r = root || document;
+    r.querySelectorAll('button,a,input,select,textarea,summary,.check-row,.day-check').forEach(applyTooltip);
+  }
+  document.addEventListener('mouseover', function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('button,a,input,select,textarea,summary,.check-row,.day-check') : null;
+    if (el) applyTooltip(el);
+  }, true);
+  document.addEventListener('focusin', function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target : null;
+    if (el) applyTooltip(el);
+  }, true);
+  var TOOLTIP_OBS = new MutationObserver(function (muts) {
+    for (var i = 0; i < muts.length; i++) {
+      for (var j = 0; j < muts[i].addedNodes.length; j++) {
+        var n = muts[i].addedNodes[j];
+        if (n && n.nodeType === 1) { if (n.matches && n.matches('button,a,input,select,textarea,summary,.check-row,.day-check')) applyTooltip(n); applyAllTooltips(n); }
+      }
+    }
+  });
+  try { TOOLTIP_OBS.observe(document.body, { childList: true, subtree: true }); } catch (e) { }
   var THEME_KEY = 'taskpilot-theme';
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
@@ -3523,6 +3567,7 @@
   refreshAgentStatus();
   syncUpdateControls();
   refreshUpdateStatus();
+  applyAllTooltips(document);
 })();
 </script>
 </body>
