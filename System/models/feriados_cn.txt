@@ -1,0 +1,7 @@
+# Feriados chineses — um YYYY-MM-DD por linha.
+# Nesses dias NÃO há peak (o fornecedor segue o calendário da China).
+# Confirmar no calendário oficial; este ficheiro é lido por tarefas_peak.py.
+#
+# Exemplo (descomenta e ajusta):
+# 2026-02-17
+# 2026-10-01

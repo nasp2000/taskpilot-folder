@@ -229,11 +229,11 @@
   .chip.policy-free_daily, .chip.policy-free_unlimited { color: #0f6a3a; background: #e3f6ea; border-color: #a9ddbd; }
 
   .task-details { margin-top: 6px; }
-  .task-details > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); user-select: none; }
+  .task-details > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px 3px 5px; margin-left: -5px; border-radius: 9px; font-size: 13px; font-weight: 700; color: var(--ink); user-select: none; }
   .task-details > summary::-webkit-details-marker { display: none; }
-  .task-details > summary::before { content: "▸"; font-weight: 400; }
-  .task-details[open] > summary::before { content: "▾"; }
-  .task-details > summary:hover { color: var(--ink); }
+  .task-details > summary::before { content: "▸"; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 17px; font-weight: 800; line-height: 1; padding-left: 1px; box-shadow: inset 0 0 0 1px var(--accent); }
+  .task-details[open] > summary::before { content: "▾"; padding-left: 0; }
+  .task-details > summary:hover { background: var(--accent-soft); color: var(--accent-dark); }
   .task-details:not([open]) > .task-body { display: none; }
   .task-body { margin-top: 10px; display: grid; gap: 10px; }
   .img-preview { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -799,6 +799,11 @@
       <label class="check-row" id="s-awake-label" for="s-awake"><input id="s-awake" type="checkbox" checked> Keep this PC awake (invisible mouse nudge while idle)</label>
       <label class="check-row" id="s-autopaste-label" for="s-autopaste"><input id="s-autopaste" type="checkbox" checked> Open the agent and paste/send the prompt automatically</label>
       <span class="hint" id="s-auto-status">Open the local bridge launcher to let this page apply the schedule and auto-save directly.</span>
+    </div>
+    <div class="fld">
+      <label for="s-go-key-file">Go usage key file <span class="hint">(optional)</span></label>
+      <input id="s-go-key-file" type="text" placeholder="~/.hermes/go_key">
+      <span class="hint">Path to the OpenCode Go API key file on this machine (the key itself is never stored in the board). Used for the Go monthly usage line and model quota checks.</span>
     </div>
     <div class="fld" id="update-box">
       <label>TaskPilot updates</label>
@@ -1608,6 +1613,7 @@
   TEMPLATES.forEach(function (t) { TEMPLATE_BY_ID[t.id] = t; });
   function templateName(id) { return TEMPLATE_BY_ID[id] ? TEMPLATE_BY_ID[id].name : ''; }
   var AGENTS = [];
+  var agentAvailability = null;
   try {
     var agentsEl = document.getElementById('taskpilot-agents');
     if (agentsEl) {
@@ -1622,11 +1628,17 @@
   function agentName(id) { var a = AGENT_BY_ID[id]; return a ? a.name : (id || 'agent'); }
   function availableAgents() {
     var plat = isWindowsHost() ? 'windows' : 'linux';
-    return AGENTS.filter(function (a) {
+    var list = AGENTS.filter(function (a) {
       if (!a || !a.id) return false;
       if (!Array.isArray(a.platforms) || !a.platforms.length) return true;
       return a.platforms.indexOf(plat) >= 0;
     });
+    if (agentAvailability && Array.isArray(agentAvailability.agents)) {
+      var ok = {};
+      agentAvailability.agents.forEach(function (x) { if (x && x.id) ok[x.id] = x.available === true; });
+      list = list.filter(function (a) { return ok[a.id] === true; });
+    }
+    return list;
   }
   function activeDefaultAgentId() {
     var au = (DATA && DATA.settings && DATA.settings.automation) || {};
@@ -1634,7 +1646,7 @@
     var avail = availableAgents();
     for (var i = 0; i < avail.length; i++) { if (avail[i].id === want) return want; }
     if (avail.length) return avail[0].id;
-    return want;
+    return '';
   }
   function copilotActive() { return activeDefaultAgentId() === 'copilot'; }
   function syncAgentCopy() {
@@ -1841,6 +1853,7 @@
           agentChoice: au.agentChoice === true,
           defaultAgent: typeof au.defaultAgent === 'string' && au.defaultAgent ? au.defaultAgent : 'copilot',
           runnerService: au.runnerService === true,
+          goKeyFile: typeof au.goKeyFile === 'string' ? au.goKeyFile : '',
           updates: au.updates !== false
         };
       })(),
@@ -2370,8 +2383,9 @@
     $('#f-checkpoint-ready').checked = editing ? task.checkpointReady === true : false;
     $('#f-review').checked = editing ? task.requiresReview === true : false;
     var ac = DATA.settings.automation && DATA.settings.automation.agentChoice === true;
-    var defaultAgent = activeDefaultAgentId();
-    var showAgent = ac || (editing && task.agent && task.agent !== 'copilot');
+    var defaultAgent = activeDefaultAgentId() || 'copilot';
+    var cliAvail = availableAgents().filter(function (a) { return a && a.kind === 'cli'; });
+    var showAgent = (ac && cliAvail.length > 0) || !!(editing && task.agent && task.agent !== 'copilot');
     $('#f-agent-fld').classList.toggle('hidden', !showAgent);
     var wantAgent = editing ? (task.agent || defaultAgent) : defaultAgent;
     if (showAgent) populateAgentSelect($('#f-agent'), wantAgent, editing);
@@ -2425,7 +2439,7 @@
       requestVal = composeTemplateRequest(tpl, tplFields, tplSites, tplNotes);
     }
     var acSave = DATA.settings.automation && DATA.settings.automation.agentChoice === true;
-    var chosenAgent = activeDefaultAgentId();
+    var chosenAgent = activeDefaultAgentId() || 'copilot';
     if (!$('#f-agent-fld').classList.contains('hidden')) chosenAgent = $('#f-agent').value || chosenAgent;
     else if (id) { var prevT = findTask(id); if (prevT && prevT.agent) chosenAgent = prevT.agent; }
     var fields = {
@@ -2614,6 +2628,7 @@
     $('#s-agents').checked = auSet.agentChoice === true;
     $('#s-runner-service').checked = auSet.runnerService === true;
     $('#s-updates').checked = auSet.updates !== false;
+    $('#s-go-key-file').value = auSet.goKeyFile || '';
     syncUpdateControls();
     refreshUpdateStatus();
     var defAgent = activeDefaultAgentId();
@@ -2696,6 +2711,7 @@
           agentChoice: $('#s-agents').checked,
           defaultAgent: $('#s-default-agent').value || prevAu.defaultAgent || 'copilot',
           runnerService: $('#s-runner-service').checked,
+          goKeyFile: $('#s-go-key-file').value.trim(),
           updates: $('#s-updates').checked
         };
       })(),
@@ -3107,7 +3123,8 @@
   function agentPanelVisible() {
     var ac = DATA.settings && DATA.settings.automation && DATA.settings.automation.agentChoice === true;
     var hasCli = DATA.tasks.some(function (t) { return t.agent && t.agent !== 'copilot'; });
-    return !!(ac || hasCli || !copilotActive());
+    var cliAvail = availableAgents().some(function (a) { return a && a.kind === 'cli'; });
+    return !!(hasCli || (cliAvail && (ac || !copilotActive())));
   }
   function renderAgentPanel() {
     var panel = $('#agent-panel');
@@ -3485,6 +3502,13 @@
     }
     el.innerHTML = html; el.classList.remove('hidden');
   }
+  async function loadAgents() {
+    if (!bridgeMode) { agentAvailability = null; return; }
+    try {
+      var r = await bridgeRequest('/api/agents');
+      if (r.data && r.data.ok) { agentAvailability = r.data; renderAgentPanel(); renderSchedule(); renderGoUsage(); }
+    } catch (e) { }
+  }
   async function loadGoUsage() {
     if (!bridgeMode || activeDefaultAgentId() !== 'opencode') { goUsageData = null; renderGoUsage(); return; }
     try {
@@ -3507,6 +3531,7 @@
       } catch (e) { /* fall back to the page copy until the first save */ }
       if (lastBridgeBlock === null) lastBridgeBlock = taskBlockText(ORIGINAL_HTML);
       updateAutoSaveUI();
+      loadAgents();
       loadModels(false);
       loadGoUsage();
       if (bridgeNetwork) {

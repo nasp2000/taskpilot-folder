@@ -365,8 +365,11 @@ function Get-TaskPilotMdModels([string]$Path, [string]$Kind) {
   return $res
 }
 function Get-TaskPilotModelsReport([string]$Root) {
-  Update-TaskPilotModelFiles $Root
   $dir = Get-TaskPilotHermesStateDir $Root
+  if (-not (Test-Path -LiteralPath (Join-Path $dir "opencode_llms.md") -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $dir "hermes_fallback.md") -PathType Leaf)) {
+    $upd = Join-Path $PSScriptRoot "Update-TaskPilotModels.ps1"
+    if (Test-Path -LiteralPath $upd -PathType Leaf) { try { & $upd -Root $Root | Out-Null } catch { } }
+  }
   $agent = Get-TaskPilotAgent $Root "opencode"
   $opencodeExe = if ($null -ne $agent) { Find-TaskPilotAgentCommand $Root $agent } else { $null }
   $hermesOn = Test-TaskPilotHermesInstalled
@@ -428,12 +431,21 @@ function Save-TaskPilotModelSelections([string]$Root, [string]$File, $Selections
   return $true
 }
 function Start-TaskPilotModelRefresh([string]$Root) {
-  Update-TaskPilotModelFiles $Root
-  # Native placeholder: lists are read from System/state/hermes; a future native updater can regenerate them.
-  return @()
+  $upd = Join-Path $PSScriptRoot "Update-TaskPilotModels.ps1"
+  if (-not (Test-Path -LiteralPath $upd -PathType Leaf)) { throw "Update-TaskPilotModels.ps1 not found" }
+  & $upd -Root $Root | Out-Null
+  return @("opencode_llms", "hermes_fallback")
 }
 
-function Get-TaskPilotGoKeyPath {
+function Get-TaskPilotGoKeyPath([string]$Root = "") {
+  if ($Root) {
+    try {
+      $settings = Get-TaskPilotProp (Read-TaskPilotBoard $Root).Data 'settings' $null
+      $au = Get-TaskPilotProp $settings 'automation' $null
+      $cfg = [string](Get-TaskPilotProp $au 'goKeyFile' '')
+      if ($cfg) { if ($cfg.StartsWith('~/') -or $cfg.StartsWith('~\')) { $cfg = Join-Path $HOME $cfg.Substring(2) }; if (Test-Path -LiteralPath $cfg -PathType Leaf) { return ([System.IO.Path]::GetFullPath($cfg)) } }
+    } catch { }
+  }
   foreach ($p in @($env:TASKPILOT_GO_KEY_FILE, $env:TAREFAS_GOKEY, $env:TASKPILOT_GO_KEY)) { if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { return $p } }
   $uhome = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { $HOME }
   $hh = if ($env:HERMES_HOME) { $env:HERMES_HOME } else { Join-Path $uhome ".hermes" }
@@ -449,7 +461,7 @@ function Get-TaskPilotGoUsage([string]$Root) {
   if ($null -ne $cached -and $cached.PSObject.Properties.Name -contains 'at') {
     try { if (($nowE - [int64]$cached.at) -lt 900 -and $null -ne $cached.monthly) { return (Get-TaskPilotGoUsageResult $cached) } } catch { }
   }
-  $keyPath = Get-TaskPilotGoKeyPath
+  $keyPath = Get-TaskPilotGoKeyPath $Root
   if (-not $keyPath) { if ($null -ne $cached) { return (Get-TaskPilotGoUsageResult $cached) }; return [ordered]@{ ok = $true; available = $false; reason = "no Go key configured" } }
   try {
     $key = (Read-TaskPilotUtf8 $keyPath).Trim()
@@ -469,4 +481,24 @@ function Get-TaskPilotGoUsage([string]$Root) {
 }
 function Get-TaskPilotGoUsageResult($d) {
   return [ordered]@{ ok = $true; available = $true; monthly = $d.monthly; resets = $d.resets; monthlyStatus = $d.monthly_status; rolling = $d.rolling; rollingResets = $d.rolling_resets; rollingStatus = $d.rolling_status; weekly = $d.weekly; weeklyStatus = $d.weekly_status; at = $d.at }
+}
+
+function Get-TaskPilotAgentAvailability([string]$Root) {
+  $list = @()
+  $opencodeFound = $false
+  foreach ($a in @(Get-TaskPilotAgents $Root)) {
+    $id = [string]$a.id
+    if (-not $id) { continue }
+    $kind = [string](Get-TaskPilotProp $a 'kind' '')
+    $platform = Test-TaskPilotAgentOnHost $a
+    $available = [bool]$platform
+    $exe = ""
+    if ($platform -and $kind -ieq 'cli') {
+      $found = Find-TaskPilotAgentCommand $Root $a
+      if ($found) { $exe = [string]$found; $available = $true } else { $available = $false }
+    }
+    if ($id -ieq 'opencode' -and $available) { $opencodeFound = $true }
+    $list += [ordered]@{ id = $id; name = [string](Get-TaskPilotProp $a 'name' $id); kind = $kind; available = $available; executable = $exe; platforms = @(Get-TaskPilotProp $a 'platforms' @()) }
+  }
+  return [ordered]@{ ok = $true; agents = $list; opencodeFound = $opencodeFound; hermesInstalled = (Test-TaskPilotHermesInstalled); copilotFound = [bool](@($list | Where-Object { $_.id -ieq 'copilot' -and $_.available }).Count -gt 0) }
 }

@@ -321,6 +321,11 @@ function Handle-Request($Stream, $Req) {
     } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/agents") {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-Json $Stream 200 (Get-TaskPilotAgentAvailability $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/models") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try { Send-Json $Stream 200 (Get-TaskPilotModelsReport $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
@@ -340,7 +345,7 @@ function Handle-Request($Stream, $Req) {
     if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try {
       $started = @(Start-TaskPilotModelRefresh $Root)
-      $msg = if ($started.Count -gt 0) { "Updating (no LLM): " + ($started -join ", ") + " - reload in ~1 min" } else { "Lists refreshed from source (no local generators started)." }
+      $msg = if ($started.Count -gt 0) { "Updating (no LLM): " + ($started -join ", ") + " - reload in ~1 min" } else { "Lists reloaded from TaskPilot System state." }
       Send-Json $Stream 200 @{ ok = $true; started = $started; message = $msg }
     } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
