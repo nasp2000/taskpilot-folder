@@ -37,6 +37,9 @@
     -webkit-font-smoothing: antialiased;
     accent-color: var(--accent);
     caret-color: var(--accent);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
   }
   button, input, select, textarea { font: inherit; }
   ::selection { background: #cfe0ff; color: #0b1f44; }
@@ -53,7 +56,7 @@
   }
   :focus-visible { outline: 2px solid #2c6be0; outline-offset: 2px; }
 
-  header.app { background: var(--header-bg); color: #fff; padding: 22px 0 18px; }
+  header.app { background: var(--header-bg); color: #fff; padding: 22px 0 18px; flex: 0 0 auto; }
   .head-top { text-align: left; }
   .head-top h1 { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 750; letter-spacing: -.02em; }
   .head-title { text-align: center; }
@@ -97,7 +100,7 @@
   .icon-btn:disabled { opacity: .38; cursor: default; }
   .icon-btn .ic { width: 15px; height: 15px; }
 
-  main { padding: 20px 0 44px; }
+  main { padding: 20px 0 24px; flex: 1 0 auto; display: flex; flex-direction: column; }
 
   .schedule {
     display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between;
@@ -241,10 +244,10 @@
   }
 
   .foot {
-    margin-top: 26px; color: var(--muted); font-size: 12.5px; line-height: 1.7;
-    border-top: 1px solid var(--line); padding-top: 14px; max-width: 88ch;
+    margin-top: auto; color: var(--muted); font-size: 12.5px; line-height: 1.7;
+    border-top: 1px solid var(--line); padding-top: 18px; max-width: 88ch;
   }
-  .foot-credit { margin-top: 10px; text-align: center; font-size: 17px; line-height: 1.5; }
+  .foot-credit { margin-top: 10px; margin-bottom: 0; text-align: center; font-size: 17px; line-height: 1.5; }
   .foot-credit a { color: var(--ink); font-weight: 750; font-size: 19px; text-decoration: none; }
   .foot-credit a:hover { text-decoration: underline; }
   .foot-credit .foot-since { color: var(--muted); font-size: 12.5px; font-weight: 500; }
