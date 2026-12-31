@@ -194,7 +194,7 @@ try {
       exit 0
     }
     "runner-status" {
-      $stDir = Join-Path (Join-Path (Join-Path $Root "System") "state")
+      $stDir = Join-Path (Join-Path $Root "System") "state"
       $rs = $null
       try { $rp = Join-Path $stDir "runner-state.json"; if (Test-Path -LiteralPath $rp -PathType Leaf) { $rs = Read-TaskPilotUtf8 $rp | ConvertFrom-Json } } catch { }
       $hdir = Get-TaskPilotHermesStateDir $Root
