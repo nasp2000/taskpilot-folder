@@ -7,6 +7,7 @@ param(
   [string]$TaskId = "",
   [string]$LogPath = "",
   [string]$Provider = "",
+  [string]$Model = "",
   [string]$Verdict = "",
   [string]$Scope = "ALL",
   [int]$RetryMin = 0,
@@ -249,7 +250,7 @@ try {
     "mark-limit" {
       if (-not $Verdict) { throw "mark-limit requires -Verdict FREE_LIMIT|PAID_LIMIT" }
       $prov = if ($Provider) { $Provider } else { "opencode" }
-      $until = Update-TaskPilotQuotaAfterLimit $Root $Verdict "" $TaskId $RetryMin
+      $until = Update-TaskPilotQuotaAfterLimit $Root $Verdict $Model $TaskId $RetryMin
       Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; verdict = $Verdict; untilEpoch = $until; quota = (Get-TaskPilotQuotaState $Root (Get-TaskPilotLisbonNow)) }) -Compress)
       exit 0
     }

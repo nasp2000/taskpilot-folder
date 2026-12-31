@@ -41,7 +41,7 @@ function Get-TaskPilotModelTable([string]$Root) {
     if (-not $id -or $id -match '\s') { continue }
     $prefix = if ($section -eq "go") { "opencode-go/" } elseif ($cells.Count -gt 4 -and $cells[4].Trim().ToLowerInvariant() -eq "google") { "google/" } else { "opencode/" }
     $full = $prefix + $id
-    if ($section -eq "free") { [void]$free.Add([pscustomobject]@{ Sel = $sel; Id = $id; Model = $full; Order = $idx }); $res.PrefixFree[$id.ToLowerInvariant()] = $full }
+    if ($section -eq "free") { $src = if ($cells.Count -gt 4) { $cells[4].Trim().ToLowerInvariant() } else { "" }; [void]$free.Add([pscustomobject]@{ Sel = $sel; Id = $id; Model = $full; Order = $idx; Source = $src }); $res.PrefixFree[$id.ToLowerInvariant()] = $full }
     else {
       [void]$go.Add([pscustomobject]@{ Sel = $sel; Id = $id; Model = $full; Order = $idx }); $res.PrefixGo[$id.ToLowerInvariant()] = $full
       if ($cells.Count -ge 7 -and $cells[4].Trim().ToLowerInvariant() -eq "unlimited" -and $cells[5].Trim().ToLowerInvariant() -eq "unlimited" -and $cells[6].Trim().ToLowerInvariant() -eq "unlimited") { [void]$unl.Add($full) }
@@ -129,6 +129,65 @@ function Get-TaskPilotActiveHold([string]$Root, [string]$TaskId, [datetime]$Now)
   }
   return $out
 }
+function Get-TaskPilotPTNow {
+  try { return [System.TimeZoneInfo]::ConvertTime([datetime]::UtcNow, [System.TimeZoneInfo]::FindSystemTimeZoneById("America/Los_Angeles")) }
+  catch { try { return [System.TimeZoneInfo]::ConvertTime([datetime]::UtcNow, [System.TimeZoneInfo]::FindSystemTimeZoneById("Pacific Standard Time")) } catch { return [datetime]::Now } }
+}
+function Get-TaskPilotNextPTMidnightEpoch {
+  $pt = Get-TaskPilotPTNow
+  $next = $pt.Date.AddDays(1)
+  try { $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById("America/Los_Angeles") } catch { try { $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById("Pacific Standard Time") } catch { $tz = [System.TimeZoneInfo]::Local } }
+  try { return ([System.DateTimeOffset]::new($next, $tz.GetUtcOffset($next))).ToUnixTimeSeconds() } catch { return [int64]([DateTimeOffset]::new($next).ToUnixTimeSeconds()) }
+}
+function Get-TaskPilotModelExhausted([string]$Root, [string]$File) {
+  $p = Join-Path (Get-TaskPilotHermesStateDir $Root) $File
+  $map = @{}
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $map }
+  $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  try {
+    $d = Read-TaskPilotUtf8 $p | ConvertFrom-Json
+    foreach ($pr in $d.PSObject.Properties) { $v = 0; if ([int64]::TryParse([string]$pr.Value, [ref]$v) -and $v -gt $nowE) { $map[$pr.Name.ToLowerInvariant()] = $v } }
+  } catch { }
+  return $map
+}
+function Set-TaskPilotModelExhausted([string]$Root, [string]$File, [string]$ModelId) {
+  $map = Get-TaskPilotModelExhausted $Root $File
+  $key = ([string]$ModelId).Trim().ToLowerInvariant()
+  if (-not $key) { return 0 }
+  $until = Get-TaskPilotNextPTMidnightEpoch
+  $map[$key] = $until
+  $out = @{}
+  foreach ($k in $map.Keys) { $out[$k] = [int64]$map[$k] }
+  $p = Join-Path (Get-TaskPilotHermesStateDir $Root) $File
+  [System.IO.File]::WriteAllText($p, (ConvertTo-Json -InputObject $out -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+  return $until
+}
+function Get-TaskPilotNvidiaModels([string]$Root) {
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $p = Join-Path $dir "nvidia_llms.json"
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
+    $tpl = Join-Path (Join-Path $Root "System") "models/nvidia_llms.json"
+    if (Test-Path -LiteralPath $tpl -PathType Leaf) { $p = $tpl } else { return @() }
+  }
+  try {
+    $d = Read-TaskPilotUtf8 $p | ConvertFrom-Json
+    $list = @()
+    foreach ($m in @($d.models)) {
+      $id = [string](Get-TaskPilotProp $m 'id' ''); $sel = [int](Get-TaskPilotProp $m 'sel' 0)
+      if (-not $id -or $sel -le 0) { continue }
+      $list += [pscustomobject]@{ Sel = $sel; Id = $id; Model = ("nvidia/" + $id); Order = $list.Count }
+    }
+    return @($list | Sort-Object Sel, Order)
+  } catch { return @() }
+}
+function Prioritize-TaskPilotRows($Rows, [string]$Wanted) {
+  $arr = @($Rows)
+  if (-not $Wanted -or $arr.Count -eq 0) { return $arr }
+  $w = $Wanted.Trim()
+  $hit = @($arr | Where-Object { $_.Model -ieq $w -or $_.Id -ieq $w -or $_.Model -ieq ("opencode/" + $w) -or $_.Model -ieq ("google/" + $w) -or $_.Model -ieq ("nvidia/" + $w) })
+  $rest = @($arr | Where-Object { $hit -notcontains $_ })
+  return @($hit + $rest)
+}
 function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   if ($null -eq $Now) { $Now = Get-TaskPilotLisbonNow }
   $tid = [string](Get-TaskPilotProp $Task 'id' '')
@@ -168,35 +227,47 @@ function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
     } else { $blockFree = $true; $blockPaid = $true }
   }
   $peak = Test-TaskPilotPeakNow $Root $Now
-  $freeModel = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelFree' '')) "free"
-  if (-not $freeModel -and @($table.Free).Count -gt 0) { $freeModel = [string]$table.Free[0].Model }
-  $goModel = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelGo' '')) "go"
-  if (-not $goModel -and @($table.Go).Count -gt 0) { $goModel = [string]$table.Go[0].Model }
-  $unlModel = if (@($table.Unlimited).Count -gt 0) { [string]$table.Unlimited[0] } else { "" }
   $isPeakBlocked = { param($m) if ($peak -and $m -match 'deepseek') { return $true } return $false }
+  $freeWanted = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelFree' '')) "free"
+  $goWanted = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelGo' '')) "go"
+  $gEx = Get-TaskPilotModelExhausted $Root "google_exhausted.json"
+  $nEx = Get-TaskPilotModelExhausted $Root "nvidia_exhausted.json"
+  $ocRows = @($table.Free | Where-Object { $_.Source -ne "google" })
+  $gRows = @($table.Free | Where-Object { $_.Source -eq "google" })
+  $ocRows = @(Prioritize-TaskPilotRows $ocRows $freeWanted | Where-Object { -not (& $isPeakBlocked $_.Model) })
+  $gRows = @(Prioritize-TaskPilotRows $gRows $freeWanted | Where-Object { -not $gEx.ContainsKey($_.Id.ToLowerInvariant()) -and -not (& $isPeakBlocked $_.Model) })
+  $nRows = @(Get-TaskPilotNvidiaModels $Root | Where-Object { -not $nEx.ContainsKey($_.Id.ToLowerInvariant()) -and -not (& $isPeakBlocked $_.Model) })
+  $ocPick = if ($ocRows.Count -gt 0) { $ocRows[0] } else { $null }
+  $gPick = if ($gRows.Count -gt 0) { $gRows[0].Model } else { "" }
+  $nPick = if ($nRows.Count -gt 0) { $nRows[0].Model } else { "" }
+  $goPick = ""
+  if ($goWanted) { $goPick = $goWanted } elseif (@($table.Go).Count -gt 0) { $goPick = [string]$table.Go[0].Model }
+  if ($goPick -and (& $isPeakBlocked $goPick)) { $goPick = "" }
+  $unlModels = @($table.Unlimited)
   if ($policy -eq "free_unlimited") {
-    if (-not $unlModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no unlimited model configured"; RetryAfterEpoch = 0 } }
-    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $unlModel; Reason = "policy free_unlimited"; RetryAfterEpoch = 0 }
-  }
-  if ($policy -eq "free_daily" -or $freeOnly) {
-    if ($q.Class -eq "PAID" -or $forcePaid) {
-      $until = if ($q.Until -gt 0) { $q.Until } else { [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) + 3600 }
-      return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free daily exhausted/held"; RetryAfterEpoch = $until }
-    }
-    if (-not $freeModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no free model configured"; RetryAfterEpoch = 0 } }
-    if (& $isPeakBlocked $freeModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free model blocked during peak"; RetryAfterEpoch = 0 } }
-    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $freeModel; Reason = "free_daily/free_only"; RetryAfterEpoch = 0 }
+    $u = if ($unlModels.Count -gt 0) { [string]$unlModels[0] } else { "" }
+    if ($u) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $u; Reason = "policy free_unlimited"; RetryAfterEpoch = 0 } }
+    return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no unlimited model configured"; RetryAfterEpoch = 0 }
   }
   if ($policy -eq "paid") {
     if ($freeOnly) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free_only mode blocks paid models"; RetryAfterEpoch = 0 } }
-    if (-not $goModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no Go model configured"; RetryAfterEpoch = 0 } }
-    if (& $isPeakBlocked $goModel) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "paid model blocked during peak"; RetryAfterEpoch = 0 } }
-    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $goModel; Reason = "policy paid"; RetryAfterEpoch = 0 }
+    if ($goPick) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $goPick; Reason = "policy paid (Go)"; RetryAfterEpoch = 0 } }
+    return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no Go model available"; RetryAfterEpoch = 0 }
   }
-  $canFree = ($q.Class -ne "PAID") -and (-not $forcePaid) -and (-not $blockFree) -and $freeModel -and (-not (& $isPeakBlocked $freeModel))
-  if ($canFree) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $freeModel; Reason = "free"; RetryAfterEpoch = 0 } }
+  $ocFreeAvailable = ($q.Class -ne "PAID") -and (-not $forcePaid) -and (-not $blockFree) -and ($null -ne $ocPick)
+  if ($policy -eq "free_daily") {
+    if ($ocFreeAvailable) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $ocPick.Model; Reason = "opencode free"; RetryAfterEpoch = 0 } }
+    if ($gPick) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $gPick; Reason = "google free (opencode free exhausted)"; RetryAfterEpoch = 0 } }
+    if ($nPick) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $nPick; Reason = "nvidia free (opencode+google free exhausted)"; RetryAfterEpoch = 0 } }
+    $until = if ($q.Until -gt 0) { $q.Until } else { 0 }
+    return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free daily exhausted (opencode+google+nvidia); waiting for reset"; RetryAfterEpoch = $until }
+  }
+  if ($ocFreeAvailable) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $ocPick.Model; Reason = "opencode free"; RetryAfterEpoch = 0 } }
+  if ($gPick) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $gPick; Reason = "google free (opencode free exhausted)"; RetryAfterEpoch = 0 } }
+  if ($nPick) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $nPick; Reason = "nvidia free (opencode+google free exhausted)"; RetryAfterEpoch = 0 } }
+  if ($freeOnly) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free_only: no free model left (opencode+google+nvidia exhausted)"; RetryAfterEpoch = 0 } }
   if ($blockPaid) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "paid models held"; RetryAfterEpoch = 0 } }
-  if ($goModel -and -not (& $isPeakBlocked $goModel)) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $goModel; Reason = "paid Go"; RetryAfterEpoch = 0 } }
+  if ($goPick) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $goPick; Reason = "paid Go (free tiers exhausted)"; RetryAfterEpoch = 0 } }
   return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no allowed model"; RetryAfterEpoch = 0 }
 }
 function Get-TaskPilotProvider([string]$Model) {
@@ -258,8 +329,12 @@ function Update-TaskPilotQuotaAfterLimitUnlocked([string]$Root, [string]$Verdict
   $now = Get-TaskPilotLisbonNow
   $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
   if ($RetryMin -le 0) { $RetryMin = 300 }
-  $until = $nowE + ([int64]$RetryMin * 60)
   $provider = Get-TaskPilotProvider $Model
+  $bare = $Model
+  if ($Model -match '^[^/]+/(.+)$') { $bare = $Matches[1] }
+  if ($Verdict -eq "FREE_LIMIT" -and $provider -eq "google") { return (Set-TaskPilotModelExhausted $Root "google_exhausted.json" $bare) }
+  if ($Verdict -eq "FREE_LIMIT" -and $provider -eq "nvidia") { return (Set-TaskPilotModelExhausted $Root "nvidia_exhausted.json" $bare) }
+  $until = $nowE + ([int64]$RetryMin * 60)
   if ($Verdict -eq "FREE_LIMIT") {
     Set-TaskPilotQuotaState $Root "PAID" $until $now
     Add-TaskPilotCooldown $Root "ALL" $until "free rate limit"

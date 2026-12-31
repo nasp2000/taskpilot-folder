@@ -1,0 +1,13 @@
+{
+  "_note": "NVIDIA NIM free API models — third tier after OpenCode free and Google free; sel = priority order.",
+  "models": [
+    {"id": "moonshotai/kimi-k3.1-pro", "sel": 1},
+    {"id": "qwen/qwen4-35b-a3b", "sel": 2},
+    {"id": "nvidia/nemotron-3.5-super-vl-120b-a12b", "sel": 3},
+    {"id": "nvidia/nemotron-3.5-lightning-30b-a3b", "sel": 4},
+    {"id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "sel": 5},
+    {"id": "minimaxai/minimax-m3.1-flash", "sel": 6},
+    {"id": "z-ai/glm-5.3-flash", "sel": 7},
+    {"id": "stepfun-ai/step-5-preview", "sel": 8}
+  ]
+}

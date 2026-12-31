@@ -47,6 +47,18 @@ function Merge-File([string]$Name) {
 }
 $op = Merge-File "opencode_llms.md"
 $hb = Merge-File "hermes_fallback.md"
+# NVIDIA NIM list: seed from template or merge template models while preserving user selections.
+$nvTpl = Join-Path $TemplateDir "nvidia_llms.json"
+if (Test-Path -LiteralPath $nvTpl -PathType Leaf) {
+  $nvDst = Join-Path $stateDir "nvidia_llms.json"
+  $selMap = @{}
+  if (Test-Path -LiteralPath $nvDst -PathType Leaf) {
+    try { $old = Read-Text $nvDst | ConvertFrom-Json; foreach ($m in @($old.models)) { $selMap[([string]$m.id).ToLowerInvariant()] = [int]$m.sel } } catch { }
+  }
+  $tplObj = Read-Text $nvTpl | ConvertFrom-Json
+  foreach ($m in @($tplObj.models)) { $k = ([string]$m.id).ToLowerInvariant(); if ($selMap.ContainsKey($k)) { $m.sel = [int]$selMap[$k] } }
+  if (-not $DryRun) { Write-Text $nvDst (ConvertTo-Json -InputObject $tplObj -Depth 8) }
+}
 $hol = Join-Path $TemplateDir "feriados_cn.txt"
 if (Test-Path -LiteralPath $hol -PathType Leaf) { if (-not $DryRun) { Copy-Item -LiteralPath $hol -Destination (Join-Path $stateDir "feriados_cn.txt") -Force } }
 Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; opencodeSelected = $op; hermesSelected = $hb; stateDir = $stateDir; dryRun = [bool]$DryRun }) -Compress)
