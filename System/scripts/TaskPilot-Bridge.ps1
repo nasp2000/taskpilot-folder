@@ -321,6 +321,16 @@ function Handle-Request($Stream, $Req) {
     } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/folders") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $fo = if ($body) { $body | ConvertFrom-Json } else { $null }
+      $fk = if ($fo) { [string]$fo.kind } else { "" }
+      $fp = if ($fo -and $fo.PSObject.Properties.Name -contains "path") { [string]$fo.path } else { "" }
+      Send-Json $Stream 200 (Get-TaskPilotFolderListing $Root $fk $fp)
+    } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/agents") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try { Send-Json $Stream 200 (Get-TaskPilotAgentAvailability $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }

@@ -46,6 +46,12 @@ if (-not (Test-Path -LiteralPath $TargetDir -PathType Container)) {
   if ($DryRun) { Write-Output ("Would create " + $TargetDir); return }
   [void](New-Item -ItemType Directory -Force -Path $TargetDir)
 }
+if (-not $DryRun) {
+  foreach ($d in @("Work","Done")) {
+    $dp = Join-Path $TargetDir $d
+    if (-not (Test-Path -LiteralPath $dp -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $dp) }
+  }
+}
 $stamp = (Get-Date).ToString("yyyyMMdd-HHmmss", $Inv)
 $backupDir = Join-Path (Join-Path (Join-Path (Join-Path $TargetDir "System") "Archive") "sync-backups") $stamp
 $changed = New-Object System.Collections.ArrayList

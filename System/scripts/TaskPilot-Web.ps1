@@ -202,6 +202,16 @@ function Handle-WebRequest($Stream, $Req) {
     } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/folders") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $fo = if ($body) { $body | ConvertFrom-Json } else { $null }
+      $fk = if ($fo) { [string]$fo.kind } else { "" }
+      $fp = if ($fo -and $fo.PSObject.Properties.Name -contains "path") { [string]$fo.path } else { "" }
+      Send-WebJson $Stream 200 (Get-TaskPilotFolderListing $Root $fk $fp)
+    } catch { Send-WebJson $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/agents") {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try { Send-WebJson $Stream 200 (Get-TaskPilotAgentAvailability $Root) } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }

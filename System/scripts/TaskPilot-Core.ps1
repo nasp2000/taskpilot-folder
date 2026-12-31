@@ -653,3 +653,32 @@ function Invoke-TaskPilotBoardTransaction {
     Unlock-TaskPilotBoardWrite $mutex
   }
 }
+
+
+function Get-TaskPilotFolderListing([string]$Root, [string]$Kind, [string]$RelPath = "") {
+  $k = ([string]$Kind).Trim().ToLowerInvariant()
+  if (@("work","done") -notcontains $k) { throw "kind must be work or done" }
+  $baseName = if ($k -eq "work") { "Work" } else { "Done" }
+  $base = [System.IO.Path]::GetFullPath((Join-Path $Root $baseName))
+  $rel = ([string]$RelPath).Replace('\','/').Trim().Trim('/')
+  if ($rel -match '(^|/)\.\.(/|$)') { throw "invalid folder path" }
+  $target = if ($rel) { [System.IO.Path]::GetFullPath((Join-Path $base $rel)) } else { $base }
+  $baseWithSep = $base.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
+  if (-not ($target -ieq $base -or $target.StartsWith($baseWithSep, [System.StringComparison]::OrdinalIgnoreCase))) { throw "path outside folder" }
+  $entries = @()
+  if (Test-Path -LiteralPath $target -PathType Container) {
+    $dirs = @(Get-ChildItem -LiteralPath $target -Directory -Force -ErrorAction SilentlyContinue | Sort-Object Name)
+    $files = @(Get-ChildItem -LiteralPath $target -File -Force -ErrorAction SilentlyContinue | Sort-Object Name)
+    foreach ($d in $dirs) {
+      $childRel = if ($rel) { $rel + "/" + $d.Name } else { $d.Name }
+      $entries += [ordered]@{ name = $d.Name; type = "dir"; path = $childRel; size = 0; modified = $d.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
+    }
+    foreach ($f in $files) {
+      $childRel = if ($rel) { $rel + "/" + $f.Name } else { $f.Name }
+      $entries += [ordered]@{ name = $f.Name; type = "file"; path = $childRel; size = [int64]$f.Length; modified = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
+    }
+  }
+  $parent = ""
+  if ($rel) { $i = $rel.LastIndexOf('/'); $parent = if ($i -gt 0) { $rel.Substring(0, $i) } else { "" } }
+  return [ordered]@{ ok = $true; kind = $k; path = $rel; parent = $parent; exists = (Test-Path -LiteralPath $target -PathType Container); entries = $entries }
+}
