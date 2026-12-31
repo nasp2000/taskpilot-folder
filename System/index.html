@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TaskPilot · Tasks</title>
+<title>TaskPilot-folder</title>
 <style>
   :root {
     --bg: #f2f4f7;
@@ -26,6 +26,8 @@
     --st-done: #15803d;
     --st-reopen: #7c3aed;
     --st-cancelled: #64748b;
+    --footer-bg: #0b4a9c;
+    --footer-ink: #e8f1ff;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
@@ -243,15 +245,19 @@
     padding: 26px; text-align: center; color: var(--muted); font-size: 14px;
   }
 
-  .foot {
-    margin-top: auto; color: var(--muted); font-size: 12.5px; line-height: 1.7;
-    border-top: 1px solid var(--line); padding-top: 18px; max-width: 88ch;
-  }
-  .foot-credit { margin-top: 10px; margin-bottom: 0; text-align: center; font-size: 17px; line-height: 1.5; }
-  .foot-credit a { color: var(--ink); font-weight: 750; font-size: 19px; text-decoration: none; }
-  .foot-credit a:hover { text-decoration: underline; }
-  .foot-credit .foot-since { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .site-foot { margin-top: auto; background: var(--footer-bg); color: var(--footer-ink); padding: 10px 0 12px; flex: 0 0 auto; }
+  .site-foot .foot-credit { margin: 0; text-align: center; font-size: 12px; line-height: 1.45; }
+  .site-foot .foot-credit a { color: #fff; font-weight: 650; font-size: 12.5px; text-decoration: none; }
+  .site-foot .foot-credit a:hover { text-decoration: underline; }
+  .site-foot .foot-since { color: #cfe0ff; font-size: 11px; font-weight: 500; display: block; margin-top: 1px; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+  .opt-group { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--surface); }
+  .opt-group > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 10px 0; font-size: 13.5px; font-weight: 650; color: var(--ink); }
+  .opt-group > summary::-webkit-details-marker { display: none; }
+  .opt-group > summary::before { content: "▸"; color: var(--muted); font-weight: 400; }
+  .opt-group[open] > summary::before { content: "▾"; }
+  .opt-group > summary .hint { font-weight: 400; }
+  .opt-group .opt-body { display: grid; gap: 12px; padding: 2px 0 12px; }
 
   dialog {
     border: none; border-radius: 16px; padding: 0; width: min(720px, calc(100% - 24px));
@@ -310,6 +316,78 @@
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+  :root[data-theme="dark"] {
+    --bg: #0a1220;
+    --surface: #101b2d;
+    --ink: #e8eef8;
+    --muted: #9eb0c9;
+    --line: #22324a;
+    --line-strong: #334966;
+    --accent: #5b9cff;
+    --accent-dark: #7ab0ff;
+    --accent-soft: #152a48;
+    --header-bg: #07111f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 4px 12px rgba(0, 0, 0, .3);
+    --shadow-hover: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 20px rgba(0, 0, 0, .45);
+    --st-new: #6ea8ff;
+    --st-started: #5bc8df;
+    --st-progress: #f6b35e;
+    --st-blocked: #ff8178;
+    --st-done: #5fd18b;
+    --st-reopen: #b79bff;
+    --st-cancelled: #93a4bd;
+    --footer-bg: #0a2e63;
+    --footer-ink: #e8f1ff;
+  }
+  html[data-theme="dark"] { scrollbar-color: #3a4d6b #0a1220; }
+  html[data-theme="dark"] ::selection { background: #264a80; color: #fff; }
+  html[data-theme="dark"] code { background: #182842; color: #cfe0f7; }
+  html[data-theme="dark"] .btn:not(.on-dark):not(.primary) { background: #16263e; color: var(--ink); border-color: var(--line-strong); }
+  html[data-theme="dark"] .btn:not(.on-dark):not(.primary):hover { background: #1d3150; }
+  html[data-theme="dark"] .btn.danger { color: #ff9a93; border-color: #61333a; background: #24171c; }
+  html[data-theme="dark"] .btn.danger:hover { background: #321d24; }
+  html[data-theme="dark"] .icon-btn { background: #142238; color: var(--muted); }
+  html[data-theme="dark"] .icon-btn:hover { background: #1c2e49; color: var(--ink); }
+  html[data-theme="dark"] .tabs { background: #0e192b; }
+  html[data-theme="dark"] .tab:hover { background: rgba(255, 255, 255, .08); }
+  html[data-theme="dark"] .tab.active { background: #1a2b46; color: var(--ink); border-color: var(--line-strong); }
+  html[data-theme="dark"] .tab .c { background: #22344f; color: #d6e3f7; }
+  html[data-theme="dark"] .tab.active .c { background: #24406b; color: #cfe0ff; }
+  html[data-theme="dark"] .warnings { background: #362b12; border-color: #6b5624; color: #ffe3a3; }
+  html[data-theme="dark"] .warnings .ic { color: #ffc857; }
+  html[data-theme="dark"] .badge[data-state="NEW"] { background: #142a4a; color: #9dc2ff; border-color: #294873; }
+  html[data-theme="dark"] .badge[data-state="STARTED"] { background: #0f2e35; color: #83d8e8; border-color: #245761; }
+  html[data-theme="dark"] .badge[data-state="IN_PROGRESS"] { background: #352811; color: #ffc56f; border-color: #665021; }
+  html[data-theme="dark"] .badge[data-state="BLOCKED"] { background: #381a1d; color: #ff9b93; border-color: #6d3338; }
+  html[data-theme="dark"] .badge[data-state="REVIEW"] { background: #1c2445; color: #b7c2ff; border-color: #3a4a87; }
+  html[data-theme="dark"] .badge[data-state="DONE"] { background: #123223; color: #7fe0a4; border-color: #245b3c; }
+  html[data-theme="dark"] .badge[data-state="REOPEN"] { background: #281d45; color: #c9b7ff; border-color: #4d3b87; }
+  html[data-theme="dark"] .badge[data-state="CANCELLED"] { background: #1a2537; color: #aebbd0; border-color: #33465f; }
+  html[data-theme="dark"] .chip { background: #182740; color: #cbd8ea; border-color: #2c405d; }
+  html[data-theme="dark"] .chip.path, html[data-theme="dark"] .chip.start { background: #142b4b; color: #9cc2ff; border-color: #28486f; }
+  html[data-theme="dark"] .chip.prio-high { background: #381b1e; border-color: #6d3338; color: #ff9b93; }
+  html[data-theme="dark"] .chip.prio-low { background: #18263a; color: #aebcd2; border-color: #2c405d; }
+  html[data-theme="dark"] .field .k { color: #9fb2cb; }
+  html[data-theme="dark"] .field.wide .v { background: #0e192b; border-color: #23344f; color: #dbe7f7; }
+  html[data-theme="dark"] .field.sites .v { color: #c6d7ee; }
+  html[data-theme="dark"] .field.alert .v { color: #ff9b93; }
+  html[data-theme="dark"] .field.output .v { color: #7ddba1; }
+  html[data-theme="dark"] .task-foot { border-top-color: #22324a; }
+  html[data-theme="dark"] .steps li { color: #c8d7ec; }
+  html[data-theme="dark"] .sched-pill.open { background: #123524; color: #7fe0a4; border-color: #245b3c; }
+  html[data-theme="dark"] .sched-pill.closed { background: #3a1b1b; color: #ff9b93; border-color: #6d3338; }
+  html[data-theme="dark"] dialog { background: var(--surface); color: var(--ink); }
+  html[data-theme="dark"] .dlg-head { background: var(--surface); border-bottom-color: var(--line); }
+  html[data-theme="dark"] .dlg-foot { background: var(--surface); border-top-color: var(--line); }
+  html[data-theme="dark"] .tpl-fields { background: #0e192b; border-color: var(--line); }
+  html[data-theme="dark"] .fld label { color: #b9c9df; }
+  html[data-theme="dark"] .fld input, html[data-theme="dark"] .fld select, html[data-theme="dark"] .fld textarea { background: #0d1829; color: var(--ink); border-color: var(--line-strong); box-shadow: none; }
+  html[data-theme="dark"] .fld input[readonly] { background: #111f34; color: var(--muted); }
+  html[data-theme="dark"] .fld input::placeholder, html[data-theme="dark"] .fld textarea::placeholder { color: #7f93ad; }
+  html[data-theme="dark"] .btn.on-dark { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .22); color: #fff; }
+  html[data-theme="dark"] .btn.on-dark:hover { background: rgba(255, 255, 255, .16); }
+  html[data-theme="dark"] #img-dlg { background: #07111f; }
+
   @media (max-width: 760px) {
     .grid2 { grid-template-columns: 1fr; }
     .onboard { grid-template-columns: 1fr; padding: 20px 18px 20px; }
@@ -355,6 +433,8 @@
   </div>
   <div class="wrap head-row">
     <div class="head-actions">
+      <button id="btn-schedule" class="btn on-dark" type="button" title="TaskPilot settings">Settings</button>
+      <button id="btn-theme" class="btn on-dark" type="button" aria-label="Toggle light/dark theme">Light</button>
       <span id="autosave" class="autosave off" aria-live="polite">save once to enable auto-save</span>
       <span id="dirty" class="dirty hidden" aria-live="polite">unsaved changes</span>
       <button id="btn-new" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg>New request</button>
@@ -365,7 +445,7 @@
 </header>
 
 <main class="wrap">
-  <section class="schedule" id="schedule-card" aria-label="Copilot settings">
+  <section class="schedule hidden" id="schedule-card" aria-label="Copilot settings">
     <div class="sched-main">
       <span class="sched-icon"><svg class="ic" aria-hidden="true"><use href="#i-settings"></use></svg></span>
       <span class="sched-label">Copilot settings</span>
@@ -375,7 +455,6 @@
     <div class="sched-side">
       <span class="sched-pill" id="sched-pill"></span>
       <button type="button" class="btn sm primary" id="btn-run" title="Run the watcher now: ignores the schedule window, the 15-min file settle wait and the cooldown"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg>Run now</button>
-      <button type="button" class="btn sm" id="btn-schedule">Change</button>
     </div>
   </section>
 
@@ -406,11 +485,12 @@
 
   <section id="list" class="list" aria-live="polite"></section>
 
-  <div class="foot">
-    Rules: <code>System/AGENT.md</code>. Works with the page closed. <span id="foot-autosave">Open through the TaskPilot launcher/web page for auto-save (direct file view is read-only).</span> Reload to see Copilot updates.
-  </div>
-  <div class="foot-credit"><a href="https://github.com/nasp2000/taskpilot-folder" target="_blank" rel="noopener noreferrer">TaskPilot-Folder</a> <span class="foot-since">· since 2026</span></div>
 </main>
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="foot-credit"><a href="https://github.com/nasp2000/taskpilot-folder" target="_blank" rel="noopener noreferrer">Visite TaskPilot-Folder no GitHub</a><span class="foot-since">since 2025</span></div>
+  </div>
+</footer>
 
 <dialog id="dlg" aria-labelledby="dlg-title">
   <div class="dlg-head">
@@ -422,132 +502,144 @@
     <div class="fld">
       <label for="f-template">Task template</label>
       <select id="f-template"></select>
-      <span class="hint">Prefills fields, sites, folder and tools. Blank fields become [field] for Copilot to ask.</span>
+      <span class="hint">Prefills fields, sites, folder and tools. Blank fields become [field] for the agent to ask.</span>
     </div>
     <div id="tpl-fields" class="tpl-fields hidden"></div>
     <div class="fld">
       <label for="f-title">Short title</label>
       <input id="f-title" name="title" type="text" required maxlength="120" placeholder="e.g. Line 3 maintenance report">
     </div>
-    <div class="grid2">
-      <div class="fld">
-        <label for="f-state">State</label>
-        <select id="f-state" name="state">
-          <option value="NEW">NEW (queued)</option>
-          <option value="STARTED">STARTED</option>
-          <option value="IN_PROGRESS">IN_PROGRESS</option>
-          <option value="BLOCKED">BLOCKED (waiting)</option>
-          <option value="REVIEW">REVIEW (waiting for approval)</option>
-          <option value="DONE">DONE</option>
-          <option value="REOPEN">REOPEN</option>
-          <option value="CANCELLED">CANCELLED</option>
-        </select>
-      </div>
-      <div class="fld">
-        <label for="f-type">Type</label>
-        <select id="f-type" name="type">
-          <option value="DOC">DOC (document / report)</option>
-          <option value="CODE">CODE (code / script)</option>
-          <option value="MIXED">MIXED</option>
-        </select>
-      </div>
-    </div>
-    <div class="fld">
-      <label class="check-row" for="f-review"><input id="f-review" type="checkbox"> Needs approval before DONE <span class="hint">(task stops in REVIEW for Approve / Reject)</span></label>
-    </div>
-    <div class="fld hidden" id="f-agent-fld">
-      <label for="f-agent">Execution agent</label>
-      <select id="f-agent" name="agent"></select>
-      <div id="f-model-fld" class="fld hidden">
-        <label for="f-model">Model <span class="hint">(CLI agent; empty = default, recommended first)</span></label>
-        <input id="f-model" name="model" type="text" list="model-list" placeholder="auto / choose or type provider/model">
-        <datalist id="model-list"></datalist>
-        <label for="f-session">Session <span class="hint">(optional; empty = new/default CLI session)</span></label>
-        <input id="f-session" name="session" type="text" maxlength="200" list="session-list" placeholder="e.g. ses_...">
-        <datalist id="session-list"></datalist>
-      </div>
-      <span class="hint">Agents come from <code>System/agents.json</code>; only those available on this host are listed. Add more entries there to extend.</span>
-    </div>
-    <div class="grid2">
-      <div class="fld">
-        <label for="f-priority">Priority</label>
-        <select id="f-priority" name="priority">
-          <option value="Normal">Normal</option>
-          <option value="High">High</option>
-          <option value="Low">Low</option>
-        </select>
-      </div>
-      <div class="fld">
-        <label for="f-notbefore">Start date <span class="hint">(optional, not before)</span></label>
-        <input id="f-notbefore" name="notBefore" type="date">
-        <span class="hint">Task stays queued and is not started before this date.</span>
-      </div>
-    </div>
-    <div class="fld">
-      <label for="f-folder">Folder in Work (and Done)</label>
-      <input id="f-folder" name="folder" type="text" placeholder="e.g. SWs · empty = Work root">
-      <span class="hint"><code>Work/&lt;folder&gt;</code> to <code>Done/&lt;folder&gt;</code>. Copilot never edits Work.</span>
-    </div>
-    <div class="fld">
-      <label for="f-tools">Tools / software <span class="hint">(optional, comma-separated)</span></label>
-      <input id="f-tools" name="tools" type="text" placeholder="e.g. Excel, FreePlots">
-      <span class="hint">Parallel tasks cannot share tools. Tools live in <code>System/Software/</code>.</span>
-    </div>
-    <div class="fld">
-      <label for="f-requester">Requested by <span class="hint">(optional, name or Teams email)</span></label>
-      <input id="f-requester" name="requester" type="text" maxlength="120" placeholder="e.g. Ana Silva (ana.silva@company.com)">
-    </div>
     <div class="fld" id="request-fld">
-      <label for="f-request">Request: what Copilot should do</label>
+      <label for="f-request">Request: what the agent should do</label>
       <textarea id="f-request" name="request" rows="4" placeholder="Describe the work, the format and the expected result."></textarea>
     </div>
-    <div class="fld hidden" id="sites-fld">
-      <label for="f-sites">Search first: sites / sources (one per line)</label>
-      <textarea id="f-sites" rows="4"></textarea>
-      <span class="hint">Searched first, in this order.</span>
-    </div>
-    <div class="fld hidden" id="notes-fld">
-      <label for="f-notes">Additional notes <span class="hint">(optional)</span></label>
-      <textarea id="f-notes" rows="2" placeholder="Anything else Copilot should know"></textarea>
-    </div>
-    <div class="fld">
-      <label for="f-images">Images <span class="hint">(optional, max 6)</span></label>
-      <input id="f-images" type="file" accept="image/*" multiple>
-      <div id="img-preview" class="img-preview"></div>
-      <span class="hint">Shown to Copilot with the task; compressed to max 1600 px.</span>
-    </div>
-    <div class="fld">
-      <label for="f-criteria">Acceptance criteria <span class="hint">(optional)</span></label>
-      <textarea id="f-criteria" name="criteria" rows="2" placeholder="e.g. .docx report, 2 pages, numbers checked against the inventory"></textarea>
-    </div>
-    <div class="fld">
-      <label for="f-reopen">Reopen note <span class="hint">(REOPEN state only)</span></label>
-      <textarea id="f-reopen" name="reopenNote" rows="2" placeholder="What changed / what you want now"></textarea>
-    </div>
-    <div class="grid2">
-      <div class="fld">
-        <label for="f-output">Output <span class="hint">(relative to Done; set by Copilot)</span></label>
-        <input id="f-output" name="output" type="text" placeholder="e.g. SWs/T1_report.docx">
+
+    <details class="opt-group" id="opt-details">
+      <summary>Optional details <span class="hint">folder, priority, tools, requester, images, criteria, notes, dates</span></summary>
+      <div class="opt-body">
+        <div class="grid2">
+          <div class="fld">
+            <label for="f-priority">Priority</label>
+            <select id="f-priority" name="priority">
+              <option value="Normal">Normal</option>
+              <option value="High">High</option>
+              <option value="Low">Low</option>
+            </select>
+          </div>
+          <div class="fld">
+            <label for="f-notbefore">Start date <span class="hint">(optional, not before)</span></label>
+            <input id="f-notbefore" name="notBefore" type="date">
+            <span class="hint">Task stays queued and is not started before this date.</span>
+          </div>
+        </div>
+        <div class="fld">
+          <label for="f-folder">Folder in Work (and Done)</label>
+          <input id="f-folder" name="folder" type="text" placeholder="e.g. SWs · empty = Work root">
+          <span class="hint"><code>Work/&lt;folder&gt;</code> to <code>Done/&lt;folder&gt;</code>. The agent never edits Work.</span>
+        </div>
+        <div class="fld">
+          <label for="f-tools">Tools / software <span class="hint">(optional, comma-separated)</span></label>
+          <input id="f-tools" name="tools" type="text" placeholder="e.g. Excel, FreePlots">
+          <span class="hint">Parallel tasks cannot share tools. Tools live in <code>System/Software/</code>.</span>
+        </div>
+        <div class="fld">
+          <label for="f-requester">Requested by <span class="hint">(optional, name or Teams email)</span></label>
+          <input id="f-requester" name="requester" type="text" maxlength="120" placeholder="e.g. Ana Silva (ana.silva@company.com)">
+        </div>
+        <div class="fld hidden" id="sites-fld">
+          <label for="f-sites">Search first: sites / sources (one per line)</label>
+          <textarea id="f-sites" rows="4"></textarea>
+          <span class="hint">Searched first, in this order.</span>
+        </div>
+        <div class="fld hidden" id="notes-fld">
+          <label for="f-notes">Additional notes <span class="hint">(optional)</span></label>
+          <textarea id="f-notes" rows="2" placeholder="Anything else the agent should know"></textarea>
+        </div>
+        <div class="fld">
+          <label for="f-images">Images <span class="hint">(optional, max 6)</span></label>
+          <input id="f-images" type="file" accept="image/*" multiple>
+          <div id="img-preview" class="img-preview"></div>
+          <span class="hint">Shown to the agent with the task; compressed to max 1600 px.</span>
+        </div>
+        <div class="fld">
+          <label for="f-criteria">Acceptance criteria <span class="hint">(optional)</span></label>
+          <textarea id="f-criteria" name="criteria" rows="2" placeholder="e.g. .docx report, 2 pages, numbers checked against the inventory"></textarea>
+        </div>
+        <div class="fld">
+          <label for="f-reopen">Reopen note <span class="hint">(REOPEN state only)</span></label>
+          <textarea id="f-reopen" name="reopenNote" rows="2" placeholder="What changed / what you want now"></textarea>
+        </div>
       </div>
-      <div class="fld">
-        <label for="f-updated-at">Updated at</label>
-        <input id="f-updated-at" name="updatedAt" type="text" readonly>
+    </details>
+
+    <details class="opt-group" id="adv-details">
+      <summary>Advanced / agent <span class="hint">state, type, approval, agent/model, output, checkpoint, progress</span></summary>
+      <div class="opt-body">
+        <div class="grid2">
+          <div class="fld">
+            <label for="f-state">State</label>
+            <select id="f-state" name="state">
+              <option value="NEW">NEW (queued)</option>
+              <option value="STARTED">STARTED</option>
+              <option value="IN_PROGRESS">IN_PROGRESS</option>
+              <option value="BLOCKED">BLOCKED (waiting)</option>
+              <option value="REVIEW">REVIEW (waiting for approval)</option>
+              <option value="DONE">DONE</option>
+              <option value="REOPEN">REOPEN</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </div>
+          <div class="fld">
+            <label for="f-type">Type</label>
+            <select id="f-type" name="type">
+              <option value="DOC">DOC (document / report)</option>
+              <option value="CODE">CODE (code / script)</option>
+              <option value="MIXED">MIXED</option>
+            </select>
+          </div>
+        </div>
+        <div class="fld">
+          <label class="check-row" for="f-review"><input id="f-review" type="checkbox"> Needs approval before DONE <span class="hint">(task stops in REVIEW for Approve / Reject)</span></label>
+        </div>
+        <div class="fld hidden" id="f-agent-fld">
+          <label for="f-agent">Execution agent</label>
+          <select id="f-agent" name="agent"></select>
+          <div id="f-model-fld" class="fld hidden">
+            <label for="f-model">Model <span class="hint">(CLI agent; empty = default, recommended first)</span></label>
+            <input id="f-model" name="model" type="text" list="model-list" placeholder="auto / choose or type provider/model">
+            <datalist id="model-list"></datalist>
+            <label for="f-session">Session <span class="hint">(optional; empty = new/default CLI session)</span></label>
+            <input id="f-session" name="session" type="text" maxlength="200" list="session-list" placeholder="e.g. ses_...">
+            <datalist id="session-list"></datalist>
+          </div>
+          <span class="hint">Agents come from <code>System/agents.json</code>; only those available on this host are listed. Add more entries there to extend.</span>
+        </div>
+        <div class="grid2">
+          <div class="fld">
+            <label for="f-output">Output <span class="hint">(relative to Done; set by the agent)</span></label>
+            <input id="f-output" name="output" type="text" placeholder="e.g. SWs/T1_report.docx">
+          </div>
+          <div class="fld">
+            <label for="f-updated-at">Updated at</label>
+            <input id="f-updated-at" name="updatedAt" type="text" readonly>
+          </div>
+        </div>
+        <div class="fld">
+          <label for="f-checkpoint">Checkpoint (where the agent stopped / next step)</label>
+          <textarea id="f-checkpoint" name="checkpoint" rows="4" placeholder="Resume point: done / files in progress / next step / open questions"></textarea>
+          <span class="hint">Resume point for the next 30-min call.</span>
+          <label class="check-row" for="f-checkpoint-ready"><input id="f-checkpoint-ready" type="checkbox"> Checkpoint ready: paused, next 30-min call resumes from here</label>
+        </div>
+        <div class="fld">
+          <label for="f-progress">Last progress <span class="hint">(normally by the agent)</span></label>
+          <textarea id="f-progress" name="lastProgress" rows="2"></textarea>
+        </div>
+        <div class="fld">
+          <label for="f-missing">Missing / next step</label>
+          <textarea id="f-missing" name="missing" rows="2"></textarea>
+        </div>
       </div>
-    </div>
-    <div class="fld">
-      <label for="f-checkpoint">Checkpoint (where Copilot stopped / next step)</label>
-      <textarea id="f-checkpoint" name="checkpoint" rows="4" placeholder="Resume point: done / files in progress / next step / open questions"></textarea>
-      <span class="hint">Resume point for the next 30-min call.</span>
-      <label class="check-row" for="f-checkpoint-ready"><input id="f-checkpoint-ready" type="checkbox"> Checkpoint ready: paused, next 30-min call resumes from here</label>
-    </div>
-    <div class="fld">
-      <label for="f-progress">Last progress <span class="hint">(normally by Copilot)</span></label>
-      <textarea id="f-progress" name="lastProgress" rows="2"></textarea>
-    </div>
-    <div class="fld">
-      <label for="f-missing">Missing / next step</label>
-      <textarea id="f-missing" name="missing" rows="2"></textarea>
-    </div>
+    </details>
     <div class="dlg-foot">
       <button type="button" id="btn-delete" class="btn danger hidden"><svg class="ic" aria-hidden="true"><use href="#i-trash"></use></svg>Delete task</button>
       <button type="button" id="btn-cancel" class="btn">Cancel</button>
@@ -558,12 +650,12 @@
 
 <dialog id="sched-dlg" aria-labelledby="sched-dlg-title">
   <div class="dlg-head">
-    <h2 id="sched-dlg-title">Copilot settings</h2>
+    <h2 id="sched-dlg-title">TaskPilot settings</h2>
     <button type="button" class="dlg-x" id="sched-x" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
   </div>
   <form id="sched-form">
     <div class="fld">
-      <label for="s-mode">When may Copilot work?</label>
+      <label for="s-mode" id="s-mode-label">When may the agent work?</label>
       <select id="s-mode">
         <option value="always">All day (24/7)</option>
         <option value="window">Time window</option>
@@ -616,12 +708,12 @@
       <div id="s-agent-opts" class="sched-grid hidden">
         <label for="s-default-agent">Default execution agent</label>
         <select id="s-default-agent"></select>
-        <span class="hint">Options come from <code>System/agents.json</code> and depend on this host. When enabled, each task can choose its agent and model; Copilot tasks keep using the watcher, CLI agents run through <code>System/scripts/TaskPilot-Runner.ps1</code>.</span>
+        <span class="hint">Options come from <code>System/agents.json</code> and depend on this host. When enabled, each task can choose its agent and model; The built-in agent keeps using the watcher; CLI agents run through <code>System/scripts/TaskPilot-Runner.ps1</code>.</span>
       </div>
       <label class="check-row" for="s-runner-service"><input id="s-runner-service" type="checkbox"> Run CLI agent runner continuously <span class="hint">(optional background service, polls every 60s)</span></label>
       <span class="hint">Installs a hidden runner service (systemd user <code>taskpilot-runner.service</code> on Linux/RPi or Task Scheduler task <code>TaskPilot-Runner</code> on Windows) when settings are saved through the bridge/web page. Without it, the watcher still runs CLI-agent tasks on its schedule and <strong>Run agent now</strong> works manually.</span>
       <label class="check-row" id="s-awake-label" for="s-awake"><input id="s-awake" type="checkbox" checked> Keep this PC awake (invisible mouse nudge while idle)</label>
-      <label class="check-row" id="s-autopaste-label" for="s-autopaste"><input id="s-autopaste" type="checkbox" checked> Open Copilot and paste/send the prompt automatically</label>
+      <label class="check-row" id="s-autopaste-label" for="s-autopaste"><input id="s-autopaste" type="checkbox" checked> Open the agent and paste/send the prompt automatically</label>
       <span class="hint" id="s-auto-status">Open the local bridge launcher to let this page apply the schedule and auto-save directly.</span>
     </div>
     <div class="fld" id="update-box">
@@ -642,7 +734,7 @@
       </div>
       <span class="hint">Audit report: <code>System/audits/audit-YYYY-Www.md</code> · index: <code>System/audits/INDEX.md</code> · proposals: <code>System/audits/FOLLOW-UP.md</code>. Also rotates old logs/snapshots; proposes only.</span>
     </div>
-    <p class="sched-help">Local time, start inclusive, end exclusive. End before start crosses midnight. Read from this file by Copilot and the watcher.</p>
+    <p class="sched-help">Local time, start inclusive, end exclusive. End before start crosses midnight. Read by TaskPilot.</p>
     <div class="dlg-foot">
       <button type="button" id="s-cancel" class="btn">Cancel</button>
       <button type="submit" class="btn primary">Save settings</button>
@@ -1437,7 +1529,7 @@
   var AGENT_BY_ID = {};
   AGENTS.forEach(function (a) { if (a && a.id) AGENT_BY_ID[a.id] = a; });
   function agentById(id) { return AGENT_BY_ID[id] || null; }
-  function agentName(id) { var a = AGENT_BY_ID[id]; return a ? a.name : (id || 'Copilot'); }
+  function agentName(id) { var a = AGENT_BY_ID[id]; return a ? a.name : (id || 'agent'); }
   function availableAgents() {
     var plat = isWindowsHost() ? 'windows' : 'linux';
     return AGENTS.filter(function (a) {
@@ -1445,6 +1537,20 @@
       if (!Array.isArray(a.platforms) || !a.platforms.length) return true;
       return a.platforms.indexOf(plat) >= 0;
     });
+  }
+  function activeDefaultAgentId() {
+    var au = (DATA && DATA.settings && DATA.settings.automation) || {};
+    var want = (typeof au.defaultAgent === 'string' && au.defaultAgent) ? au.defaultAgent : 'copilot';
+    var avail = availableAgents();
+    for (var i = 0; i < avail.length; i++) { if (avail[i].id === want) return want; }
+    if (avail.length) return avail[0].id;
+    return want;
+  }
+  function copilotActive() { return activeDefaultAgentId() === 'copilot'; }
+  function syncAgentCopy() {
+    var cop = copilotActive();
+    var title = $('#sched-dlg-title'); if (title) title.textContent = cop ? 'Copilot settings' : 'TaskPilot settings';
+    var ml = $('#s-mode-label'); if (ml) ml.textContent = cop ? 'When may Copilot work?' : 'When may the agent work?';
   }
   function populateAgentSelect(sel, selected, includeUnavailable) {
     if (!sel) return;
@@ -1918,9 +2024,9 @@
       '</div>' +
       '<ol class="steps">' +
         '<li><strong>Request:</strong> click <strong>New request</strong> with a template (you can add images), or drop files/images / <code>request.txt</code> into <code>Work/&lt;folder&gt;/</code>.</li>' +
-        '<li><strong>Learn:</strong> Copilot turns <code>Work/&lt;folder&gt;/Example/</code> into <code>System/instructions/</code>.</li>' +
+        '<li><strong>Learn:</strong> the agent turns <code>Work/&lt;folder&gt;/Example/</code> into <code>System/instructions/</code>.</li>' +
         '<li><strong>Done:</strong> results go to <code>Done/&lt;folder&gt;/</code> with the same subfolders; files tracked in <code>System/state/work-ledger.json</code>.</li>' +
-        '<li><strong>Every task shows here</strong> (yours or drop-in). Open via <code>TaskPilot-Windows.vbs</code> or <code>TaskPilot-Linux.sh</code> / web page for auto-save; opening the HTML directly is read-only. Reload to see Copilot updates.</li>' +
+        '<li><strong>Every task shows here</strong> (yours or drop-in). Open via <code>TaskPilot-Windows.vbs</code> or <code>TaskPilot-Linux.sh</code> / web page for auto-save; opening the HTML directly is read-only. Reload to see agent updates.</li>' +
       '</ol>' +
     '</div>';
   }
@@ -1947,6 +2053,10 @@
   }
 
   function renderSchedule() {
+    var card = $('#schedule-card');
+    var show = copilotActive();
+    if (card) card.classList.toggle('hidden', !show);
+    if (!show) return;
     var info = scheduleInfo(new Date());
     $('#sched-summary').textContent = info.summary;
     $('#sched-detail').textContent = info.detail;
@@ -2140,10 +2250,11 @@
     $('#f-checkpoint-ready').checked = editing ? task.checkpointReady === true : false;
     $('#f-review').checked = editing ? task.requiresReview === true : false;
     var ac = DATA.settings.automation && DATA.settings.automation.agentChoice === true;
+    var defaultAgent = activeDefaultAgentId();
     var showAgent = ac || (editing && task.agent && task.agent !== 'copilot');
     $('#f-agent-fld').classList.toggle('hidden', !showAgent);
-    var wantAgent = editing ? (task.agent || 'copilot') : ((DATA.settings.automation && DATA.settings.automation.defaultAgent) || 'copilot');
-    if (showAgent) populateAgentSelect($('#f-agent'), wantAgent, true);
+    var wantAgent = editing ? (task.agent || defaultAgent) : defaultAgent;
+    if (showAgent) populateAgentSelect($('#f-agent'), wantAgent, editing);
     $('#f-model').value = editing ? (task.model || '') : '';
     $('#f-session').value = editing ? (task.session || '') : '';
     syncModelField();
@@ -2190,8 +2301,8 @@
       requestVal = composeTemplateRequest(tpl, tplFields, tplSites, tplNotes);
     }
     var acSave = DATA.settings.automation && DATA.settings.automation.agentChoice === true;
-    var chosenAgent = 'copilot';
-    if (!$('#f-agent-fld').classList.contains('hidden')) chosenAgent = $('#f-agent').value || 'copilot';
+    var chosenAgent = activeDefaultAgentId();
+    if (!$('#f-agent-fld').classList.contains('hidden')) chosenAgent = $('#f-agent').value || chosenAgent;
     else if (id) { var prevT = findTask(id); if (prevT && prevT.agent) chosenAgent = prevT.agent; }
     var fields = {
       title: title,
@@ -2250,7 +2361,7 @@
     var closable = DATA.tasks.filter(function (t) { return (t.state === 'DONE' || t.state === 'CANCELLED') && t.archivedAt; });
     var skipped = DATA.tasks.filter(function (t) { return (t.state === 'DONE' || t.state === 'CANCELLED') && !t.archivedAt; });
     if (!closable.length) {
-      toast(skipped.length + ' completed task(s) are not archived yet. Copilot must write System/Archive/T<n>.json and set archivedAt first.');
+      toast(skipped.length + ' completed task(s) are not archived yet. The agent must write System/Archive/T<n>.json and set archivedAt first.');
       return;
     }
     var msg = 'Remove ' + closable.length + ' archived task(s) from the board? They stay in System/Archive/T<n>.json.';
@@ -2293,7 +2404,7 @@
     var start = $('#s-start').value || '18:00';
     var end = $('#s-end').value || '08:00';
     if (mode !== 'window') {
-      $('#s-help').textContent = 'Copilot may work at any time, every day.';
+      $('#s-help').textContent = (copilotActive() ? 'Copilot' : 'The agent') + ' may work at any time, every day.';
     } else if (start === end) {
       $('#s-help').textContent = 'Start and end are equal: the window covers the whole day.';
     } else if (start > end) {
@@ -2375,8 +2486,7 @@
     $('#s-agents').checked = auSet.agentChoice === true;
     $('#s-runner-service').checked = auSet.runnerService === true;
     refreshUpdateStatus();
-    var avail = availableAgents();
-    var defAgent = auSet.defaultAgent || (avail[0] ? avail[0].id : 'copilot');
+    var defAgent = activeDefaultAgentId();
     populateAgentSelect($('#s-default-agent'), defAgent, false);
     syncAgentSettingsUI();
     renderBridgeStatus();
@@ -2385,6 +2495,7 @@
     $('#s-maint').checked = mnt.enabled !== false;
     $('#s-maint-time').value = mnt.time || '08:00';
     setMaintDays(mnt.days || ['Mon']);
+    syncAgentCopy();
     updateSchedHelp();
     schedDlg.showModal();
   });
@@ -2649,7 +2760,7 @@
 
   $('#btn-prompt').addEventListener('click', async function () {
     var ok = await copyToClipboard(promptText());
-    toast(ok ? 'Prompt copied. Paste it into Copilot (Cowork / agent).' : 'Could not copy. Use System/prompt_start.md.');
+    toast(ok ? 'Prompt copied. Paste it into your agent.' : 'Could not copy. Use System/prompt_start.md.');
   });
 
   function serialize() {
@@ -2817,7 +2928,7 @@
   function agentPanelVisible() {
     var ac = DATA.settings && DATA.settings.automation && DATA.settings.automation.agentChoice === true;
     var hasCli = DATA.tasks.some(function (t) { return t.agent && t.agent !== 'copilot'; });
-    return !!(ac || hasCli);
+    return !!(ac || hasCli || !copilotActive());
   }
   function renderAgentPanel() {
     var panel = $('#agent-panel');
@@ -2916,6 +3027,9 @@
       var rb = $('#btn-run'); if (rb) rb.classList.add('hidden');
       var sb = $('#btn-schedule'); if (sb) sb.classList.add('hidden');
     }
+    syncAgentCopy();
+    renderSchedule();
+    renderAgentPanel();
     renderBridgeStatus();
   }
   function statusScheduler() {
@@ -3019,14 +3133,14 @@
       if (lastBridgeBlock !== null && cur.data.block !== lastBridgeBlock) {
         conflict = true;
         updateAutoSaveUI();
-        toast('System/index.html changed externally (Copilot?). Click Reload before saving.');
+        toast('System/index.html changed externally (another writer?). Click Reload before saving.');
         return false;
       }
       var r = await bridgeRequest('/api/save', { method: 'POST', body: { html: out.html, base: cur.data.block } });
       if (r.status === 409) {
         conflict = true;
         updateAutoSaveUI();
-        toast('System/index.html changed externally (Copilot?). Click Reload before saving.');
+        toast('System/index.html changed externally (another writer?). Click Reload before saving.');
         return false;
       }
       if (!r.data || !r.data.ok) throw new Error((r.data && r.data.error) || ('HTTP ' + r.status));
@@ -3114,6 +3228,18 @@
 
   populateTemplates();
   buildMaintDays();
+  var THEME_KEY = 'taskpilot-theme';
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    var tb = $('#btn-theme');
+    if (tb) tb.textContent = theme === 'dark' ? 'Light' : 'Dark';
+  }
+  try { var savedTheme = localStorage.getItem(THEME_KEY); applyTheme(savedTheme === 'light' ? 'light' : 'dark'); } catch (e) { applyTheme('dark'); }
+  $('#btn-theme').addEventListener('click', function () {
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) { }
+    applyTheme(next);
+  });
   tryAcquireTabLock();
   updateAutoSaveUI();
   applyHostUI();

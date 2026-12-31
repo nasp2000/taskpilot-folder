@@ -14,6 +14,7 @@ param(
   [switch]$DryRun,
   [switch]$ListModels,
   [switch]$ListSessions,
+  [switch]$Worker,
   [int]$TimeoutSeconds = 0
 )
 $ErrorActionPreference = "Stop"
@@ -228,7 +229,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   $cancelFile = Join-Path (Join-Path (Join-Path $Root "System") "state") ("cancel-" + $id + ".txt")
   if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
   $claim = Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerClaim -Context @{ id = $id; agentName = $agentName; model = $model }
-  $script:RunnerRunsToday = [int]$script:RunnerRunsToday + 1
+  if (-not $script:RunnerWorkerMode) { $script:RunnerRunsToday = [int]$script:RunnerRunsToday + 1 }
   $started = Get-Date
   $stamp = Get-RunnerStamp
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = 'RUNNING'; model = $model; session = $session; startedAt = (Get-RunnerNowText) })
@@ -314,7 +315,56 @@ if ($ListModels) {
   }
 }
 
+function Test-RunnerParallelCompatible($A, $B) {
+  $fa = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $A 'folder' ''))
+  $fb = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $B 'folder' ''))
+  $la = $fa.ToLowerInvariant(); $lb = $fb.ToLowerInvariant()
+  if (-not $la -or -not $lb) { if ($la -eq $lb) { return $false } }
+  elseif ($la -eq $lb -or $la.StartsWith($lb + '/') -or $lb.StartsWith($la + '/')) { return $false }
+  $ta = @(); $tb = @()
+  foreach ($x in (([string](Get-TaskPilotProp $A 'tools' '')).ToLowerInvariant() -split ',')) { $v = $x.Trim(); if ($v) { $ta += $v } }
+  foreach ($x in (([string](Get-TaskPilotProp $B 'tools' '')).ToLowerInvariant() -split ',')) { $v = $x.Trim(); if ($v) { $tb += $v } }
+  foreach ($x in $ta) { if ($tb -contains $x) { return $false } }
+  return $true
+}
+function Start-RunnerWorkerProcess([string]$TaskIdToRun) {
+  $ps = Get-TaskPilotPowerShellCommand
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $ps
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WorkingDirectory = $Root
+  $all = @()
+  if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $all += @('-ExecutionPolicy', 'Bypass') }
+  $scriptPath = $PSCommandPath
+  if (-not $scriptPath) { $scriptPath = $MyInvocation.MyCommand.Path }
+  $all += @('-NoProfile', '-File', $scriptPath, '-Root', $Root, '-TaskId', $TaskIdToRun, '-Worker')
+  if ($TimeoutSeconds -gt 0) { $all += @('-TimeoutSeconds', [string]$TimeoutSeconds) }
+  $used = $false
+  try { if ($null -ne $psi.ArgumentList) { foreach ($a in $all) { [void]$psi.ArgumentList.Add([string]$a) }; $used = $true } } catch { $used = $false }
+  if (-not $used) { $q = @(); foreach ($a in $all) { $q += (ConvertTo-TaskPilotArgString ([string]$a)) }; $psi.Arguments = ($q -join ' ') }
+  return [System.Diagnostics.Process]::Start($psi)
+}
+
+$script:RunnerWorkerMode = [bool]$Worker
 Initialize-RunnerPolicy
+if ($Worker) {
+  if (-not $TaskId) { [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: -Worker requires -TaskId"); exit 1 }
+  try {
+    $board = Read-TaskPilotBoard $Root
+    $t = Find-TaskPilotTask $board.Data $TaskId
+    if ($null -eq $t) { throw ("task not found: " + $TaskId) }
+    $aid = [string](Get-TaskPilotProp $t 'agent' '')
+    if ([string]::IsNullOrWhiteSpace($aid) -or $aid -ieq 'copilot') { throw ("task " + $TaskId + " is not a CLI-agent task") }
+    $ag = Get-TaskPilotAgent $Root $aid
+    if ($null -eq $ag -or [string](Get-TaskPilotProp $ag 'kind' '') -ine 'cli') { throw ("agent not found/CLI: " + $aid) }
+    [void](Invoke-RunnerTask $t $ag)
+    exit 0
+  } catch {
+    [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: " + $_.Exception.Message)
+    exit 1
+  }
+}
 function Invoke-RunnerGuarded([scriptblock]$Action) {
   $m = New-Object System.Threading.Mutex($false, 'Local\TaskPilotRunner')
   $locked = $false
@@ -347,13 +397,64 @@ try {
     }
     $nowCheck = Get-Date
     $script:RunnerPeakNow = Test-RunnerPeakNow $script:RunnerPolicy $nowCheck
-    $ranCount = 0
+    $parallel = 1
+    try {
+      $bSettings = Get-TaskPilotProp (Read-TaskPilotBoard $Root).Data 'settings' $null
+      $parallel = [int](Get-TaskPilotProp $bSettings 'parallelism' 1)
+    } catch { $parallel = 1 }
+    if ($parallel -lt 1) { $parallel = 1 }
+    if ($parallel -gt 4) { $parallel = 4 }
+    if ($TaskId) { $parallel = 1 }
+    $todo = @()
     $holds = @()
+    $usedRuns = [int]$script:RunnerRunsToday
+    $dailyLimit = 0
+    try { $dailyLimit = [int](Get-TaskPilotProp $script:RunnerPolicy 'dailyLimit' 0) } catch { $dailyLimit = 0 }
     foreach ($c in $cands) {
       $why = Get-RunnerPolicyHold $c.Task $script:RunnerPolicy $nowCheck
       if ($why) { $holds += ([string](Get-TaskPilotProp $c.Task 'id' '') + ': ' + $why); continue }
-      [void](Invoke-RunnerTask $c.Task $c.Agent)
-      $ranCount++
+      if ($dailyLimit -gt 0 -and $usedRuns -ge $dailyLimit) { $holds += ([string](Get-TaskPilotProp $c.Task 'id' '') + ': daily limit reached (' + $dailyLimit + ')'); continue }
+      $usedRuns++
+      $todo += $c
+    }
+    $ranCount = 0
+    if ($todo.Count -gt 0) {
+      if ($parallel -le 1 -or $todo.Count -le 1) {
+        foreach ($c in $todo) { [void](Invoke-RunnerTask $c.Task $c.Agent); $ranCount++ }
+      } else {
+        $remaining = New-Object System.Collections.ArrayList
+        foreach ($c in $todo) { [void]$remaining.Add($c) }
+        while ($remaining.Count -gt 0) {
+          $batch = @()
+          $rest = @()
+          foreach ($c in @($remaining.ToArray())) {
+            if ($batch.Count -lt $parallel) {
+              $ok = $true
+              foreach ($b in $batch) { if (-not (Test-RunnerParallelCompatible $b.Task $c.Task)) { $ok = $false; break } }
+              if ($ok) { $batch += $c; continue }
+            }
+            $rest += $c
+          }
+          if ($batch.Count -eq 0) { $batch += @($remaining.ToArray())[0]; $rest = @(@($remaining.ToArray()) | Select-Object -Skip 1) }
+          if ($batch.Count -eq 1) {
+            [void](Invoke-RunnerTask $batch[0].Task $batch[0].Agent)
+            $ranCount++
+          } else {
+            $script:RunnerRunsToday = [int]$script:RunnerRunsToday + $batch.Count
+            $ids = @(); foreach ($b in $batch) { $ids += [string](Get-TaskPilotProp $b.Task 'id' '') }
+            Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); state = 'RUNNING'; taskId = ($ids -join ','); startedAt = (Get-RunnerNowText) })
+            [Console]::Out.WriteLine("TaskPilot-Runner: parallel batch " + ($ids -join ', ') + " (limit " + $parallel + ")")
+            $procs = @()
+            foreach ($b in $batch) {
+              try { $procs += Start-RunnerWorkerProcess ([string](Get-TaskPilotProp $b.Task 'id' '')) } catch { [Console]::Error.WriteLine("TaskPilot-Runner: worker start failed: " + $_.Exception.Message) }
+            }
+            foreach ($p in $procs) { try { [void]$p.WaitForExit() } catch { }; try { $p.Dispose() } catch { } }
+            $ranCount += $batch.Count
+          }
+          $remaining = New-Object System.Collections.ArrayList
+          foreach ($c in $rest) { [void]$remaining.Add($c) }
+        }
+      }
     }
     if ($ranCount -eq 0 -and $holds.Count -gt 0) {
       $reason = ($holds -join '; ')

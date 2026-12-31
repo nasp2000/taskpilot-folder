@@ -17,8 +17,8 @@ Portable, no-admin task folder for **Microsoft 365 Copilot** (or any MCP-capable
 ## Quick start
 
 1. Copy `TaskPilot-folder` to OneDrive/SharePoint, local folder, USB or network share.
-2. Open through the launcher/web page (auto-save without file prompts): Windows `System\scripts\TaskPilot.vbs`; Linux/RPi `bash System/scripts/TaskPilot.sh` (`pwsh` 7); optional LAN page on port 8098. Opening `System/index.html` directly in Edge/Chrome also works, but the browser requires one first **Save System/index.html** click to grant write permission.
-3. **Copilot settings** → **Save settings** (installs watcher) and use **TaskPilot updates → Check/Update now** for repo updates (daily auto-update 04:30 runs with the watcher).
+2. Open through the launcher/web page (auto-save without file prompts): Windows `System\scripts\TaskPilot.vbs`; Linux/RPi `bash System/scripts/TaskPilot.sh` (`pwsh` 7); optional LAN page on port 8098. Opening `System/index.html` directly is read-only.
+3. **Settings** (shown as **Copilot settings** only while Copilot is the active agent on Windows) → **Save settings** (installs watcher) and use **TaskPilot updates → Check/Update now** for repo updates (daily auto-update 04:30 runs with the watcher). On Linux/OpenCode the Copilot card is hidden and the **Agents** panel is shown instead.
 4. Create board request or drop files/`request.txt` in `Work/<folder>/`; examples in `Work/<folder>/Example/`; Copilot follows `System/AGENT.md`.
 5. MCP agents: register `taskpilot` from `System/Software/mcp.json` or `pwsh -NoProfile -File System/scripts/TaskPilot-Mcp.ps1 -Root . -Command list`.
 

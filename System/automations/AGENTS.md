@@ -17,7 +17,7 @@ On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Window
 
 ## Enabling and using
 
-1. In **Copilot settings → Enable execution agent selection**, choose the default agent (options depend on this OS).
+1. In **Settings → Enable execution agent selection**, choose the default agent (options depend on this OS; on Linux/OpenCode the Copilot card is hidden and the **Agents** panel is the default).
 2. In **New request / Rewrite**, select the agent (and optional model for CLI agents; empty = CLI default). Tasks store
    `agent` and `model` in the JSON board; legacy tasks without `agent` behave as Copilot.
 3. Copilot tasks are processed by `TaskPilot-Watch.ps1` (non-Copilot tasks are skipped by the Copilot watcher).
@@ -40,18 +40,19 @@ On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Window
    (`enabled`, `start`/`end` `HH:mm`, `weekdays` `Mon..Sun`, `skipDuringPeak`, `blockedModelPatterns` wildcard model
    patterns). Held tasks stay `NEW`/`REOPEN`; runner state becomes `HOLD` with `holdReason` (shown in the Agents panel);
    explicit `-TaskId` also respects policy.
-7. Service: enable **Run CLI agent runner continuously** in Change settings (or `Install-TaskPilotScheduler.ps1 -Runner -RunnerOnly`; `-NoRunner` removes) to install hidden systemd user `taskpilot-runner.service` (Linux/RPi) or Task Scheduler `TaskPilot-Runner` (Windows, logon, every 60s `-Loop`). Without it, watcher invokes `-Once` on its schedule and the panel can run now. Status reports `RunnerInstalled=true`.
-8. Control: panel **Pause/Resume** (`POST /api/agent-pause` `{paused:true|false}` → `System/state/runner-paused.txt`, runner
+7. Parallelism: CLI runner respects `settings.parallelism` (1–4; UI 1/2); compatible tasks (different/non-nested folders, no shared `tools`) run in concurrent worker processes (`-TaskId ... -Worker`), others wait in later batches. Policy holds/daily limits still apply per task.
+8. Service: enable **Run CLI agent runner continuously** in Settings (or `Install-TaskPilotScheduler.ps1 -Runner -RunnerOnly`; `-NoRunner` removes) to install hidden systemd user `taskpilot-runner.service` (Linux/RPi) or Task Scheduler `TaskPilot-Runner` (Windows, logon, every 60s `-Loop`). Without it, watcher invokes `-Once` on its schedule and the panel can run now. Status reports `RunnerInstalled=true`.
+9. Control: panel **Pause/Resume** (`POST /api/agent-pause` `{paused:true|false}` → `System/state/runner-paused.txt`, runner
    reports `HOLD`/`paused by user`) and **Stop running** (`POST /api/agent-cancel` `{taskId:"T1"}` → kills that task's
    CLI process and returns it to `REOPEN` with log). `GET /api/agent-status` includes `paused`.
-9. Sessions: `GET /api/agent-sessions/<agent>` (bridge/web, `X-TaskPilot: 1`) or `TaskPilot-Runner.ps1 -ListSessions -AgentId opencode`
+10. Sessions: `GET /api/agent-sessions/<agent>` (bridge/web, `X-TaskPilot: 1`) or `TaskPilot-Runner.ps1 -ListSessions -AgentId opencode`
    lists CLI sessions (`id`, `title`, timestamps) using `sessionsArgs`; the task field `session` is passed to the CLI via
    `sessionArgs` (`--session`) and the UI offers them in a datalist.
-10. Native Tarefas import: `System/scripts/Import-Tarefas.ps1 -TarefasDir <dir> -Root <root> [-DryRun] [-IncludeClosed] [-Force]`
+11. Native Tarefas import: `System/scripts/Import-Tarefas.ps1 -TarefasDir <dir> -Root <root> [-DryRun] [-IncludeClosed] [-Force]`
    parses `entrada.md` tasks, `estado.md` session fallbacks and `modelos/opencode_llms.md` selected models into native
    TaskPilot tasks (`agent=opencode`, `model`, `session`, folder `Imported`) and `agents.json` `recommendedModels` (free
    then Go order); native PS only, idempotent (`Imported from Tarefas T<n>` marker), no Tarefas files/code at runtime.
-11. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
+12. Discovery: `commandPaths` (`~` expanded), `command` in PATH, or env `TASKPILOT_<AGENT_ID>_COMMAND` (e.g.
    `TASKPILOT_OPENCODE_COMMAND`). The command is executed directly with arguments (no shell), `TASKPILOT_TASK_ID`,
    `TASKPILOT_ROOT`, `TASKPILOT_AGENT` are set; working directory is the TaskPilot root.
 

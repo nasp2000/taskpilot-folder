@@ -123,6 +123,8 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok ($h.Contains('id="update-box"') -and $h.Contains('/api/update') -and $h.Contains('TaskPilot updates')) "settings expose TaskPilot update check/apply controls"
   Test-Ok ($h.Contains('id="btn-agent-pause"') -and $h.Contains('id="btn-agent-stop"') -and $h.Contains('/api/agent-pause') -and $h.Contains('/api/agent-cancel')) "agent panel exposes pause and cancel controls"
   Test-Ok ($h.Contains('id="s-runner-service"') -and $h.Contains('runnerService')) "settings expose continuous runner service option"
+  Test-Ok ($h.Contains('class="schedule hidden" id="schedule-card"') -and $h.Contains('function activeDefaultAgentId()') -and $h.Contains("classList.toggle('hidden', !show)") -and $h.Contains('id="s-mode-label"')) "Copilot schedule card hidden unless Copilot is the active default agent"
+  Test-Ok ($h.Contains('id="btn-schedule"') -and $h.Contains('>Settings</button>')) "settings button available independently of Copilot schedule card"
   Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
   Test-Ok ($h.Contains('TaskPilot-folder') -and $h.Contains('Work') -and $h.Contains('same structure')) "banner shows TaskPilot-folder and Work struct caption"
   $softFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root "System/Software") -Force | Where-Object { $_.Name -ne 'README.md' })
@@ -342,6 +344,45 @@ Already done.
   $html2 = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $tasks2 = @(([regex]::Match($html2, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "imported: 0 task\(s\)" -and $res.StdOut -match "skipped duplicates: 3" -and $tasks2.Count -eq 3) "importer rerun is idempotent"
+}
+
+Test-Run "Parallel CLI runner respects settings.parallelism" {
+  $r = New-TempRoot
+  $fake = Join-Path $r "System/fake-agent.ps1"
+  Write-TestText $fake @'
+$all = @($args); $joined = $all -join " "
+$root = $env:TASKPILOT_ROOT; $id = $env:TASKPILOT_TASK_ID
+if ($joined -match "barrier") {
+  $dir = Join-Path $root "System/parallel-ready"; [void][System.IO.Directory]::CreateDirectory($dir)
+  [System.IO.File]::WriteAllText((Join-Path $dir ($id + ".ready")), "1")
+  $ok = $false
+  for ($i = 0; $i -lt 120; $i++) {
+    $n = @(Get-ChildItem -LiteralPath $dir -Filter "*.ready" -ErrorAction SilentlyContinue).Count
+    if ($n -ge 2) { $ok = $true; break }
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $ok) { [Console]::Error.WriteLine("barrier timeout"); exit 9 }
+  exit 0
+}
+$outDir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirectory($outDir)
+[System.IO.File]::WriteAllText((Join-Path $outDir ($id + "_out.txt")), "ok")
+'@
+  $agPath = Join-Path $r "System/agents.json"
+  $ag = Get-Content -Raw -LiteralPath $agPath | ConvertFrom-Json
+  foreach ($a in @($ag.agents)) { if ($a.id -eq "opencode") { $a.command = $script:PS; $a.commandPaths = @(); $a.args = @("-NoProfile", "-File", $fake, "run") } }
+  Write-TestText $agPath (ConvertTo-Json -InputObject $ag -Depth 10)
+  $idxPath = Join-Path $r "System/index.html"
+  $idx = Get-Content -Raw -LiteralPath $idxPath
+  $idx2 = [regex]::Replace($idx, '("parallelism"\s*:\s*)1', '${1}2', 1)
+  Write-TestText $idxPath $idx2
+  $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Parallel A","folder":"A","request":"x","agent":"opencode","model":"barrier"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Parallel B","folder":"B","request":"x","agent":"opencode","model":"barrier"}'))
+  $res = Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Runner.ps1") @("-Root", $r, "-Once") 120
+  $html = Get-Content -Raw -LiteralPath $idxPath
+  $tasks = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
+  $done = @($tasks | Where-Object { $_.state -eq "DONE" })
+  Test-Ok ($res.ExitCode -eq 0 -and $done.Count -eq 2 -and (Test-Path -LiteralPath (Join-Path $r "System/parallel-ready/T1.ready")) -and (Test-Path -LiteralPath (Join-Path $r "System/parallel-ready/T2.ready"))) "two compatible tasks run concurrently at parallelism=2 (barrier both ready, both DONE)"
 }
 
 Test-Run "Runner policy (daily limit and peak hold)" {
