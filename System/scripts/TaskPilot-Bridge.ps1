@@ -343,21 +343,6 @@ function Handle-Request($Stream, $Req) {
     } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
-  if ($path -eq "/api/intake") {
-    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
-    try {
-      $io = if ($body) { $body | ConvertFrom-Json } else { $null }
-      $itok = if ($io -and $io.PSObject.Properties.Name -contains "token") { [string]$io.token } else { "" }
-      $ibb = Read-TaskPilotBoard $Root
-      $iau = Get-TaskPilotProp (Get-TaskPilotProp $ibb.Data 'settings' $null) 'automation' $null
-      $wantTok = [string](Get-TaskPilotProp $iau 'intakeToken' '')
-      if (-not $wantTok) { Send-Json $Stream 403 @{ ok = $false; error = "inbound intake is disabled (set an intake token in Settings)" }; return }
-      if ($itok -ne $wantTok) { Send-Json $Stream 403 @{ ok = $false; error = "invalid intake token" }; return }
-      $ires = Add-TaskPilotIntakeTask $Root $io
-      Send-Json $Stream 200 $ires
-    } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
-    return
-  }
   if ($path -eq "/api/backup") {
     if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try { Send-Json $Stream 200 (New-TaskPilotBackup $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }

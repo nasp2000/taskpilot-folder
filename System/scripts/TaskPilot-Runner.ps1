@@ -330,44 +330,6 @@ function Invoke-RunnerTask($Task, $Agent) {
     $evt = if ($newState -eq "DONE") { "DONE" } elseif ($newState -eq "REVIEW") { "REVIEW" } elseif ($newState -eq "BLOCKED") { "BLOCKED" } else { "REOPEN" }
     $nrec = ConvertTo-Json -InputObject ([ordered]@{ at = (Get-RunnerNowText); event = $evt; taskId = $id; title = [string](Get-TaskPilotProp $Task 'title' ''); agent = $agentId; state = $newState; message = $lastMsg; output = $outputVal }) -Compress
     [System.IO.File]::AppendAllText((Join-Path $nd "notifications.jsonl"), ($nrec + "`n"), (New-Object System.Text.UTF8Encoding($false)))
-    try {
-      $wb = Read-TaskPilotBoard $Root
-      $au = Get-TaskPilotProp (Get-TaskPilotProp $wb.Data 'settings' $null) 'automation' $null
-      $wu = [string](Get-TaskPilotProp $au 'webhookUrl' '')
-      if ($wu -match '^https?://') { Invoke-RestMethod -Uri $wu -Method Post -ContentType 'application/json' -Body $nrec -TimeoutSec 8 -UseBasicParsing | Out-Null }
-      $tgFile = [string](Get-TaskPilotProp $au 'telegramTokenFile' '')
-      $tgChat = [string](Get-TaskPilotProp $au 'telegramChatId' '')
-      $smtpHost = [string](Get-TaskPilotProp $au 'smtpHost' '')
-      $smtpTo = [string](Get-TaskPilotProp $au 'smtpTo' '')
-      if ($smtpHost -and $smtpTo) {
-        $smtpPort = 587; try { $smtpPort = [int](Get-TaskPilotProp $au 'smtpPort' 587) } catch { $smtpPort = 587 }
-        $smtpFrom = [string](Get-TaskPilotProp $au 'smtpFrom' ''); if (-not $smtpFrom) { $smtpFrom = [string](Get-TaskPilotProp $au 'smtpUser' 'taskpilot@localhost') }
-        $smtpUser = [string](Get-TaskPilotProp $au 'smtpUser' '')
-        $smtpPassFile = [string](Get-TaskPilotProp $au 'smtpPasswordFile' '')
-        $mail = New-Object System.Net.Mail.MailMessage
-        $mail.From = New-Object System.Net.Mail.MailAddress($smtpFrom)
-        foreach ($rcpt in @($smtpTo -split '[,; ]+' | Where-Object { $_.Trim() })) { $mail.To.Add($rcpt.Trim()) }
-        $mail.Subject = "TaskPilot " + $evt + " " + $id + " - " + [string](Get-TaskPilotProp $Task 'title' '')
-        $mail.Body = $lastMsg + "`n`nAgent: " + $agentId + "`nState: " + $newState + "`nLog: " + $logRel
-        $client = New-Object System.Net.Mail.SmtpClient($smtpHost, $smtpPort)
-        $client.Timeout = 8000
-        $ssl = [bool](Get-TaskPilotProp $au 'smtpSsl' $true); $client.EnableSsl = $ssl
-        if ($smtpUser) {
-          $smtpPass = ""
-          if ($smtpPassFile -and (Test-Path -LiteralPath $smtpPassFile -PathType Leaf)) { $smtpPass = (Read-TaskPilotUtf8 $smtpPassFile).Trim() }
-          $client.Credentials = New-Object System.Net.NetworkCredential($smtpUser, $smtpPass)
-        }
-        try { $client.Send($mail) } finally { try { $mail.Dispose() } catch { }; try { $client.Dispose() } catch { } }
-      }
-      if ($tgFile -and $tgChat -and (Test-Path -LiteralPath $tgFile -PathType Leaf)) {
-        $tgTok = (Read-TaskPilotUtf8 $tgFile).Trim()
-        if ($tgTok) {
-          $tgText = "TaskPilot " + $evt + " " + $id + " - " + [string](Get-TaskPilotProp $Task 'title' '') + "`n" + $lastMsg
-          $tgBody = @{ chat_id = $tgChat; text = $tgText } | ConvertTo-Json -Compress
-          Invoke-RestMethod -Uri ("https://api.telegram.org/bot" + $tgTok + "/sendMessage") -Method Post -ContentType "application/json" -Body $tgBody -TimeoutSec 8 -UseBasicParsing | Out-Null
-        }
-      }
-    } catch { }
   } catch { }
   Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | " + $newState + " | " + $lastMsg + " | " + $logRel)
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = $newState; exitCode = $res.ExitCode; timedOut = $res.TimedOut; log = $logRel })
