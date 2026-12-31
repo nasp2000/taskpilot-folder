@@ -1852,7 +1852,10 @@
   DATA.settings = normalizeSettings(DATA.settings);
 
   var dirty = false;
-  var currentFilter = 'all';
+  var FILTER_KEY = 'taskpilot-filter';
+  var savedFilter = null;
+  try { savedFilter = localStorage.getItem(FILTER_KEY); } catch (e) { }
+  var currentFilter = ['active', 'waiting', 'done', 'all'].indexOf(savedFilter) >= 0 ? savedFilter : 'all';
   var formImages = [];
   var autoSaveTimer = null;
   var autoSaving = false;
@@ -2844,6 +2847,7 @@
     var btn = ev.target.closest('button[data-filter]');
     if (!btn) return;
     currentFilter = btn.getAttribute('data-filter');
+    try { localStorage.setItem(FILTER_KEY, currentFilter); } catch (e) { }
     renderTabs();
     renderList();
   });
