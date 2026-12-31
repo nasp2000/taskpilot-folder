@@ -285,12 +285,13 @@
   }
 
   .site-foot { margin-top: auto; background: var(--footer-bg); color: var(--footer-ink); padding: 10px 0 12px; flex: 0 0 auto; }
-  .site-foot .foot-credit { margin: 0; text-align: left; font-size: 12px; line-height: 1.45; }
+  .site-foot .foot-credit { margin: 0; text-align: center; font-size: 12px; line-height: 1.45; }
   .site-foot .foot-credit a { color: #fff; font-weight: 650; font-size: 12.5px; text-decoration: none; }
   .site-foot .foot-credit a:hover { text-decoration: underline; }
   .site-foot .foot-since { color: #cfe0ff; font-size: 11px; font-weight: 500; display: block; margin-top: 1px; }
-  .site-foot .foot-contrib { text-align: right; margin-top: 4px; font-size: 11px; }
-  .site-foot .foot-dev { text-align: left; margin-top: 3px; font-size: 11px; color: #cfe0ff; }
+  .site-foot .foot-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin-top: 4px; font-size: 11px; }
+  .site-foot .foot-dev { text-align: left; margin: 0; color: #cfe0ff; }
+  .site-foot .foot-contrib { text-align: right; margin: 0 0 0 auto; font-size: 11px; }
   .site-foot .foot-contrib a { color: #cfe0ff; text-decoration: none; }
   .site-foot .foot-contrib a:hover { text-decoration: underline; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
@@ -544,8 +545,10 @@
 <footer class="site-foot">
   <div class="wrap">
     <div class="foot-credit"><a href="https://github.com/nasp2000/taskpilot-folder" target="_blank" rel="noopener noreferrer">Visit TaskPilot-Folder on GitHub</a><span class="foot-since">since 2026</span></div>
-    <div class="foot-contrib"><a href="https://github.com/nasp2000/taskpilot-folder/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute on GitHub to help develop the project →</a></div>
-    <div class="foot-dev">Developed by AI</div>
+    <div class="foot-bottom">
+      <span class="foot-dev">Developed by AI</span>
+      <div class="foot-contrib"><a href="https://github.com/nasp2000/taskpilot-folder/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute on GitHub to help develop the project →</a></div>
+    </div>
   </div>
 </footer>
 
