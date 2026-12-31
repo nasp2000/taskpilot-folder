@@ -239,7 +239,21 @@ function Get-TaskPilotLogVerdict([string]$LogPath, [string]$Provider = "") {
   }
   return $res
 }
+function Invoke-TaskPilotQuotaLock([string]$Root, [scriptblock]$Action) {
+  $dir = Get-TaskPilotHermesStateDir $Root
+  $lp = Join-Path $dir "quota.lock"
+  for ($i = 0; $i -lt 80; $i++) {
+    try {
+      $fs = [System.IO.File]::Open($lp, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+      try { return (& $Action) } finally { try { $fs.Dispose() } catch { }; try { Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue } catch { } }
+    } catch { Start-Sleep -Milliseconds 40 }
+  }
+  return (& $Action)
+}
 function Update-TaskPilotQuotaAfterLimit([string]$Root, [string]$Verdict, [string]$Model, [string]$TaskId, [int]$RetryMin = 0) {
+  return (Invoke-TaskPilotQuotaLock $Root { Update-TaskPilotQuotaAfterLimitUnlocked $Root $Verdict $Model $TaskId $RetryMin })
+}
+function Update-TaskPilotQuotaAfterLimitUnlocked([string]$Root, [string]$Verdict, [string]$Model, [string]$TaskId, [int]$RetryMin = 0) {
   $now = Get-TaskPilotLisbonNow
   $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
   if ($RetryMin -le 0) { $RetryMin = 300 }

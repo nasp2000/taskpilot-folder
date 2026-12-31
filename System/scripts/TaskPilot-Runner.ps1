@@ -330,6 +330,12 @@ function Invoke-RunnerTask($Task, $Agent) {
     $evt = if ($newState -eq "DONE") { "DONE" } elseif ($newState -eq "REVIEW") { "REVIEW" } elseif ($newState -eq "BLOCKED") { "BLOCKED" } else { "REOPEN" }
     $nrec = ConvertTo-Json -InputObject ([ordered]@{ at = (Get-RunnerNowText); event = $evt; taskId = $id; title = [string](Get-TaskPilotProp $Task 'title' ''); agent = $agentId; state = $newState; message = $lastMsg; output = $outputVal }) -Compress
     [System.IO.File]::AppendAllText((Join-Path $nd "notifications.jsonl"), ($nrec + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    try {
+      $wb = Read-TaskPilotBoard $Root
+      $au = Get-TaskPilotProp (Get-TaskPilotProp $wb.Data 'settings' $null) 'automation' $null
+      $wu = [string](Get-TaskPilotProp $au 'webhookUrl' '')
+      if ($wu -match '^https?://') { Invoke-RestMethod -Uri $wu -Method Post -ContentType 'application/json' -Body $nrec -TimeoutSec 8 -UseBasicParsing | Out-Null }
+    } catch { }
   } catch { }
   Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | " + $newState + " | " + $lastMsg + " | " + $logRel)
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = $newState; exitCode = $res.ExitCode; timedOut = $res.TimedOut; log = $logRel })
