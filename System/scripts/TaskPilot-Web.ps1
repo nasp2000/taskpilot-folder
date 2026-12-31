@@ -224,6 +224,20 @@ function Handle-WebRequest($Stream, $Req) {
     } catch { Send-WebJson $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/backup") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-WebJson $Stream 200 (New-TaskPilotBackup $Root) } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/restore") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $bo = if ($body) { $body | ConvertFrom-Json } else { $null }
+      $bn = if ($bo -and $bo.PSObject.Properties.Name -contains "name") { [string]$bo.name } else { "" }
+      Send-WebJson $Stream 200 (Restore-TaskPilotBackup $Root $bn)
+    } catch { Send-WebJson $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/history") {
     if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try { Send-WebJson $Stream 200 (Get-TaskPilotHistory $Root) } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }

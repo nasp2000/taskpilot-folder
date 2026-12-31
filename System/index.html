@@ -909,6 +909,10 @@
     <button type="button" class="dlg-x" id="history-x" aria-label="Close" title="Close history"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
   </div>
   <div class="hist-wrap">
+    <div class="folders-bar">
+      <button type="button" class="btn sm primary" id="btn-history-backup" title="Create a safe backup of the board, settings, models and state">Create backup</button>
+      <span class="hint">Restore only if needed; a pre-restore safety backup is created automatically.</span>
+    </div>
     <div class="hist-grid" id="history-body"></div>
   </div>
 </dialog>
@@ -3215,9 +3219,29 @@
   $('#task-search').addEventListener('input', function () { searchQuery = this.value || ''; renderList(); });
   $('#btn-history').addEventListener('click', function () { $('#history-dlg').showModal(); loadHistory(); });
   $('#history-x').addEventListener('click', function () { $('#history-dlg').close(); });
-  $('#history-body').addEventListener('click', function (ev) {
+  $('#history-body').addEventListener('click', async function (ev) {
+    var rb = ev.target && ev.target.closest ? ev.target.closest('button[data-restore-name]') : null;
+    if (rb) {
+      var name = rb.getAttribute('data-restore-name');
+      if (!confirm('Restore backup ' + name + '? Current board/settings/models/state are backed up first; Work and Done are untouched.')) return;
+      try {
+        var rr = await bridgeRequest('/api/restore', { method: 'POST', body: { name: name } });
+        if (!rr.data || !rr.data.ok) throw new Error((rr.data && rr.data.error) || 'restore failed');
+        toast('Restored ' + name + '; safety backup ' + (rr.data.safetyBackup || '') + '. Reloading…');
+        setTimeout(function () { location.reload(); }, 1200);
+      } catch (e) { toast('Restore failed: ' + (e && e.message ? e.message : String(e))); }
+      return;
+    }
     var btn = ev.target && ev.target.closest ? ev.target.closest('button.hist-row') : null;
     if (btn) downloadHistoryFile(btn.getAttribute('data-hist-kind'), btn.getAttribute('data-hist-path'), btn.getAttribute('data-hist-name'));
+  });
+  $('#btn-history-backup').addEventListener('click', async function () {
+    try {
+      var r = await bridgeRequest('/api/backup', { method: 'POST', body: {} });
+      if (!r.data || !r.data.ok) throw new Error((r.data && r.data.error) || 'backup failed');
+      toast('Backup created: ' + r.data.name + ' (' + r.data.files + ' files).');
+      loadHistory();
+    } catch (e) { toast('Backup failed: ' + (e && e.message ? e.message : String(e))); }
   });
   $('#btn-open-work').addEventListener('click', function () { openFolderBrowser('work'); });
   $('#btn-open-done').addEventListener('click', function () { openFolderBrowser('done'); });
@@ -3647,7 +3671,11 @@
       modelLine('tasks', hTasks) + modelLine('runner', hRunner + (h.paused ? ' · PAUSED' : '')) + modelLine('quota', hQuota) + modelLine('holds', hHold) +
       modelLine('last update', h.update ? ((h.update.commit || '?') + ' · ' + (h.update.updatedAt || h.update.lastChecked || '')) : '—') +
       '</div></div>';
+    var localRows = (data.localBackups || []).length ? data.localBackups.map(function (x) {
+      return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + ' · ' + esc(String(x.files || 0)) + ' files</span><button type="button" class="btn sm" data-restore-name="' + esc(x.name) + '" title="Restore this backup">Restore</button></div>';
+    }).join('') : '<div class="hint">No local backups yet.</div>';
     body.innerHTML = healthHtml +
+      '<div class="hist-card"><h3>Local backups</h3>' + localRows + '</div>' +
       '<div class="hist-card"><h3>Board snapshots</h3>' + rows(data.snapshots, 'snapshot', 'No snapshots yet.') + '</div>' +
       '<div class="hist-card"><h3>Handovers</h3>' + rows(data.handovers, 'handover', 'No handovers yet.') + '</div>' +
       '<div class="hist-card"><h3>Logs</h3>' + rows(data.logs, 'log', 'No logs yet.') + '</div>' +

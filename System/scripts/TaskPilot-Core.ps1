@@ -764,6 +764,7 @@ function Get-TaskPilotHistory([string]$Root) {
   } catch { }
   try { $us = Join-Path $stateDir "update-state.json"; if (Test-Path -LiteralPath $us -PathType Leaf) { $health.update = (Read-TaskPilotUtf8 $us | ConvertFrom-Json) } } catch { }
   $res.health = $health
+  $res.localBackups = @(Get-TaskPilotLocalBackups $Root)
   $archDir = Join-Path (Join-Path $Root "System") "Archive"
   foreach ($kind in @("sync-backups","update-backups")) {
     $bd = Join-Path $archDir $kind
@@ -797,4 +798,56 @@ function Resolve-TaskPilotHistoryFile([string]$Root, [string]$Kind, [string]$Rel
   if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "file not found" }
   $fi = Get-Item -LiteralPath $target
   return [pscustomobject]@{ FullName = $target; Name = $fi.Name; Size = [int64]$fi.Length }
+}
+
+function New-TaskPilotBackup([string]$Root, [string]$Prefix = "") {
+  $stamp = (Get-Date).ToString("yyyyMMdd-HHmmss")
+  if ($Prefix) { $stamp = $Prefix + "-" + $stamp }
+  $base = Join-Path (Join-Path (Join-Path $Root "System") "Archive") "backups"
+  $dir = Join-Path $base $stamp
+  if (Test-Path -LiteralPath $dir) { $dir = Join-Path $base ($stamp + "-" + [guid]::NewGuid().ToString("N").Substring(0,4)) }
+  [void](New-Item -ItemType Directory -Force -Path $dir)
+  $rels = @("System/index.html","System/agents.json","System/runner.json","System/hermes.json","System/state/hermes/opencode_llms.md","System/state/hermes/hermes_fallback.md","System/state/hermes/feriados_cn.txt","System/state/hermes/quota.state","System/state/hermes/cooldown","System/state/hermes/mode")
+  $saved = @()
+  foreach ($rel in $rels) {
+    $src = Join-Path $Root $rel
+    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
+    $dst = Join-Path $dir $rel
+    $parent = Split-Path -Parent $dst
+    if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $parent) }
+    [System.IO.File]::Copy($src, $dst, $true)
+    $saved += $rel
+  }
+  [System.IO.File]::WriteAllText((Join-Path $dir "manifest.json"), (ConvertTo-Json -InputObject ([ordered]@{ name = (Split-Path -Leaf $dir); createdAt = (Get-TaskPilotNowText); files = $saved }) -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+  return [ordered]@{ ok = $true; name = (Split-Path -Leaf $dir); path = ("System/Archive/backups/" + (Split-Path -Leaf $dir)); files = $saved.Count }
+}
+function Get-TaskPilotLocalBackups([string]$Root) {
+  $base = Join-Path (Join-Path (Join-Path $Root "System") "Archive") "backups"
+  $out = @()
+  if (Test-Path -LiteralPath $base -PathType Container) {
+    foreach ($d in @(Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 20)) {
+      $cnt = 0; try { $mf = Join-Path $d.FullName "manifest.json"; if (Test-Path -LiteralPath $mf -PathType Leaf) { $mj = Read-TaskPilotUtf8 $mf | ConvertFrom-Json; $cnt = @($mj.files).Count } } catch { }
+      $out += [ordered]@{ name = $d.Name; modified = $d.LastWriteTime.ToString("yyyy-MM-dd HH:mm"); files = $cnt }
+    }
+  }
+  return $out
+}
+function Restore-TaskPilotBackup([string]$Root, [string]$Name) {
+  if ($Name -notmatch '^[0-9A-Za-z._-]+$') { throw "invalid backup name" }
+  $dir = Join-Path (Join-Path (Join-Path (Join-Path $Root "System") "Archive") "backups") $Name
+  $mf = Join-Path $dir "manifest.json"
+  if (-not (Test-Path -LiteralPath $mf -PathType Leaf)) { throw "backup not found" }
+  $mj = Read-TaskPilotUtf8 $mf | ConvertFrom-Json
+  $safety = New-TaskPilotBackup $Root "pre-restore"
+  foreach ($rel in @($mj.files)) {
+    $relS = [string]$rel
+    if ($relS -match '(^|/)\.\.(/|$)' -or [System.IO.Path]::IsPathRooted($relS)) { throw "invalid path in backup" }
+    $src = Join-Path $dir $relS
+    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
+    $dst = Join-Path $Root $relS
+    $parent = Split-Path -Parent $dst
+    if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $parent) }
+    [System.IO.File]::Copy($src, $dst, $true)
+  }
+  return [ordered]@{ ok = $true; restored = $Name; safetyBackup = $safety.name }
 }

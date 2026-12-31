@@ -343,6 +343,20 @@ function Handle-Request($Stream, $Req) {
     } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
     return
   }
+  if ($path -eq "/api/backup") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try { Send-Json $Stream 200 (New-TaskPilotBackup $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
+  if ($path -eq "/api/restore") {
+    if ($method -ne "POST") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    try {
+      $bo = if ($body) { $body | ConvertFrom-Json } else { $null }
+      $bn = if ($bo -and $bo.PSObject.Properties.Name -contains "name") { [string]$bo.name } else { "" }
+      Send-Json $Stream 200 (Restore-TaskPilotBackup $Root $bn)
+    } catch { Send-Json $Stream 400 @{ ok = $false; error = $_.Exception.Message } }
+    return
+  }
   if ($path -eq "/api/history") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     try { Send-Json $Stream 200 (Get-TaskPilotHistory $Root) } catch { Send-Json $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
