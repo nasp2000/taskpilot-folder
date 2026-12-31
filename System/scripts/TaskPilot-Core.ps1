@@ -698,3 +698,23 @@ function Resolve-TaskPilotFolderFile([string]$Root, [string]$Kind, [string]$RelP
   $fi = Get-Item -LiteralPath $target
   return [pscustomobject]@{ FullName = $target; Name = $fi.Name; Size = [int64]$fi.Length }
 }
+
+
+function Get-TaskPilotFolderZipBytes([string]$Root, [string]$Kind, [string]$RelPath = "") {
+  $k = ([string]$Kind).Trim().ToLowerInvariant()
+  if (@("work","done") -notcontains $k) { throw "kind must be work or done" }
+  $baseName = if ($k -eq "work") { "Work" } else { "Done" }
+  $base = [System.IO.Path]::GetFullPath((Join-Path $Root $baseName))
+  $rel = ([string]$RelPath).Replace('\','/').Trim().Trim('/')
+  if ($rel -match '(^|/)\.\.(/|$)') { throw "invalid folder path" }
+  $target = if ($rel) { [System.IO.Path]::GetFullPath((Join-Path $base $rel)) } else { $base }
+  $baseWithSep = $base.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
+  if (-not ($target -ieq $base -or $target.StartsWith($baseWithSep, [System.StringComparison]::OrdinalIgnoreCase))) { throw "path outside folder" }
+  if (-not (Test-Path -LiteralPath $target -PathType Container)) { throw "folder not found" }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+  $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("taskpilot-folder-" + [guid]::NewGuid().ToString("N") + ".zip")
+  try {
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($target, $tmp, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    return [pscustomobject]@{ Name = (($k + "-" + ($rel -replace '/','-') + ".zip")).TrimStart('-'); Bytes = [System.IO.File]::ReadAllBytes($tmp) }
+  } finally { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
+}

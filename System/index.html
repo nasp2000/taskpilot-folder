@@ -235,7 +235,12 @@
     color: #3d4a60; background: #f3f5f9; border: 1px solid #e4e8ef; border-radius: 6px; padding: 2px 8px;
     max-width: 100%; overflow-wrap: anywhere;
   }
-  .chip.path { color: #1749a8; background: #eef4ff; border-color: #cddcfb; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-weight: 500; }
+  .chip.path { color: #1749a8; background: #eef4ff; border-color: #cddcfb; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 2px; }
+  .chip-link, .chip-dl { background: none; border: 0; padding: 0 2px; margin: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
+  .chip-link { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 2px; }
+  .chip-link:hover, .chip-dl:hover { background: rgba(31, 95, 214, .14); }
+  .chip-dl { font-weight: 800; font-size: 13px; line-height: 1; }
+  .chip-arrow { color: var(--muted); }
   .chip.prio-high { background: #fde8e6; border-color: #f4b7b1; color: #991b13; }
   .chip.prio-normal { color: #3d4a60; }
   .chip.start { color: #1749a8; background: #eef4ff; border-color: #cddcfb; }
@@ -2108,7 +2113,7 @@
   }
   function taskHtml(t, idxInAll, total) {
     var folder = t.folder || '';
-    var pathLabel = folder ? ('Work/' + folder + ' → Done/' + folder) : 'Work/ → Done/';
+    var workLabel = 'Work/' + folder; var doneLabel = 'Done/' + folder;
     var chips = [];
     chips.push('<span class="chip">' + esc(t.type) + '</span>');
     if (t.template && t.template !== 'blank') chips.push('<span class="chip">Template: ' + esc(templateName(t.template)) + '</span>');
@@ -2124,7 +2129,7 @@
     if (t.modelUnlimited && t.agent !== 'copilot') chips.push('<span class="chip">Unlimited: ' + esc(t.modelUnlimited) + '</span>');
     if (t.session && t.agent !== 'copilot') chips.push('<span class="chip">Session: ' + esc(t.session) + '</span>');
     chips.push('<span class="chip prio-' + esc(t.priority.toLowerCase()) + '">Priority: ' + esc(t.priority) + '</span>');
-    chips.push('<span class="chip path">' + esc(pathLabel) + '</span>');
+    chips.push('<span class="chip path"><button type="button" class="chip-link" data-open-folder="work" data-folder-path="' + esc(folder) + '" title="Open ' + esc(workLabel) + '">' + esc(workLabel) + '</button><button type="button" class="chip-dl" data-download-folder="work" data-folder-path="' + esc(folder) + '" title="Download ' + esc(workLabel) + ' as ZIP">↓</button><span class="chip-arrow"> → </span><button type="button" class="chip-link" data-open-folder="done" data-folder-path="' + esc(folder) + '" title="Open ' + esc(doneLabel) + '">' + esc(doneLabel) + '</button><button type="button" class="chip-dl" data-download-folder="done" data-folder-path="' + esc(folder) + '" title="Download ' + esc(doneLabel) + ' as ZIP">↓</button></span>');
     if (t.notBefore) chips.push('<span class="chip start">Starts from ' + esc(t.notBefore) + '</span>');
     if (t.tools.trim()) chips.push('<span class="chip">Tools: ' + esc(t.tools) + '</span>');
     if (t.requester.trim()) chips.push('<span class="chip">Requested by ' + esc(t.requester) + '</span>');
@@ -2790,6 +2795,13 @@
   });
 
   listEl.addEventListener('click', function (ev) {
+    var fol = ev.target.closest('button[data-open-folder],button[data-download-folder]');
+    if (fol) {
+      ev.preventDefault(); ev.stopPropagation();
+      if (fol.hasAttribute('data-open-folder')) openFolderBrowser(fol.getAttribute('data-open-folder'), fol.getAttribute('data-folder-path') || '');
+      else downloadFolderZip(fol.getAttribute('data-download-folder'), fol.getAttribute('data-folder-path') || '');
+      return;
+    }
     var btn = ev.target.closest('button[data-act]');
     if (!btn) return;
     var card = btn.closest('.task');
@@ -3586,11 +3598,23 @@
       }).join('');
     } catch (e) { toast('Folder failed: ' + (e && e.message ? e.message : String(e))); }
   }
-  function openFolderBrowser(kind) {
+  function openFolderBrowser(kind, path) {
     if (!bridgeMode) { toast('Open via TaskPilot launcher/web page to browse folders.'); return; }
     var dlg = $('#folders-dlg');
     if (!dlg.open) dlg.showModal();
-    loadFolder(kind, '');
+    loadFolder(kind, path || '');
+  }
+  async function downloadFolderZip(kind, path) {
+    if (!bridgeMode) { toast('Open via TaskPilot launcher/web page to download folders.'); return; }
+    try {
+      var label = kind + '/' + (path || '');
+      var res = await fetch('/api/folder-zip', { method: 'POST', headers: { 'X-TaskPilot': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: kind, path: path || '' }) });
+      if (!res.ok) { var msg = ''; try { msg = (await res.json()).error || ''; } catch (e) { } throw new Error(msg || ('HTTP ' + res.status)); }
+      var blob = await res.blob(); var url = URL.createObjectURL(blob);
+      var a = document.createElement('a'); a.href = url; a.download = ((kind + '-' + (path || 'root')).replace(/[\\/]/g, '-')) + '.zip'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      toast('Downloaded ' + label + '.zip.');
+    } catch (e) { toast('Download failed: ' + (e && e.message ? e.message : String(e))); }
   }
   async function loadAgents() {
     if (!bridgeMode) { agentAvailability = null; return; }
