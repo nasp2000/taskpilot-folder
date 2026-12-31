@@ -69,7 +69,7 @@ function Write-UpdateLog([string]$Line) {
 }
 function Test-IsUpdateRel([string]$Rel) {
   $r = $Rel.Replace('\', '/')
-  if ($r -eq 'System/index.html' -or $r -eq 'README.md' -or $r -eq 'LICENSE' -or $r -eq '.gitignore' -or $r -eq '.gitattributes' -or $r -eq 'TaskPilot-Windows.vbs' -or $r -eq 'TaskPilot-Linux.sh') { return $true }
+  if ($r -eq 'System/index.html' -or $r -eq 'README.md' -or $r -eq 'CONTRIBUTING.md' -or $r -eq 'LICENSE' -or $r -eq '.gitignore' -or $r -eq '.gitattributes' -or $r -eq 'TaskPilot-Windows.vbs' -or $r -eq 'TaskPilot-Linux.sh') { return $true }
   if ($r -eq 'System/task_templates.json' -or $r -eq 'System/task_templates.md' -or $r -eq 'System/agents.json' -or $r -eq 'System/runner.json') { return $true }
   if ($r -match '^System/(AGENT|CLONE|DOCGEN|PILOT|PORTABILITY|README|SETUP|plan_3_weeks|prompts|prompt_start)\.md$') { return $true }
   if ($r -match '^System/(scripts|automations|Skills|pilot|tests)/') { return $true }
@@ -93,6 +93,22 @@ function Download-UpdateArchive([string]$Sha, [string]$Dest) {
   $url = "https://codeload.github.com/" + $SourceRepo + "/zip/" + $Sha
   $headers = @{ "User-Agent" = "TaskPilot-Updater" }
   Invoke-WebRequest -Uri $url -Headers $headers -OutFile $Dest -TimeoutSec 120 -UseBasicParsing
+}
+
+function Test-UpdatesAllowed {
+  try {
+    $html = Read-Utf8 (Join-Path $Root "System/index.html")
+    $m = Get-BlockMatch $html
+    if (-not $m.Success) { return $true }
+    $data = $m.Groups[1].Value | ConvertFrom-Json
+    if ($null -eq $data -or $null -eq $data.settings -or $null -eq $data.settings.automation) { return $true }
+    if ($data.settings.automation.PSObject.Properties.Name -contains "updates") { return [bool]$data.settings.automation.updates }
+    return $true
+  } catch { return $true }
+}
+if (-not (Test-UpdatesAllowed)) {
+  Write-Output "TaskPilot-Update: updates are disabled in Settings."
+  exit 0
 }
 
 $state = Read-UpdateState

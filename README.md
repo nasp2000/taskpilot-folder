@@ -29,7 +29,7 @@ Windows PowerShell 5.1 + .NET; Copilot Edge/Chrome; Office only for COM renderin
 - Local bridge binds `127.0.0.1`; state changes need `X-TaskPilot: 1`. Web server binds `0.0.0.0:8098` only with username/password; **all routes require HTTP Basic auth**; plaintext never stored; trusted LAN only (no TLS).
 - No secrets in tasks, skills, logs or `System/index.html`; use OS credential store/env. After moving/copying rerun tool helper / scheduler installer to refresh paths in `mcp.json`, cron, systemd or Task Scheduler; see [`System/PORTABILITY.md`](System/PORTABILITY.md).
 
-**Updates in the UI:** **Change** → **TaskPilot updates** → **Check for updates** (`-DryRun`) or **Update now**; source changes come from `github.com/nasp2000/taskpilot-folder` with backup under `System/Archive/update-backups/` and preserve tasks/settings, `Work/`/`Done/`, state, tools and skills. Reload after an update. APIs: `/api/update/status`, `/api/update` (bridge/web, `X-TaskPilot: 1`).
+**Updates in the UI:** **Settings** → **TaskPilot updates** → **Update now**. Checkbox **Allow automatic and manual updates** (checked by default): unchecking disables the daily auto-update schedule and the Update button; checking shows a warning that local changes to TaskPilot source files are lost on update (backups under `System/Archive/update-backups/`; tasks/settings, `Work/`/`Done/`, state, tools and skills are preserved). Reload after an update. APIs: `/api/update/status`, `/api/update` (bridge/web, `X-TaskPilot: 1`).
 
 ## Tests
 
@@ -37,4 +37,4 @@ Native PowerShell tests (no Node/Python/browser; Windows PowerShell 5.1 + pwsh 7
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE). Issues/PRs welcome once public; no company/client data, credentials or personal paths.
+MIT — see [`LICENSE`](LICENSE). Issues/PRs welcome; read [`CONTRIBUTING.md`](CONTRIBUTING.md). No company/client data, credentials or personal paths.

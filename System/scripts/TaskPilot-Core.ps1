@@ -508,9 +508,21 @@ function Get-TaskPilotUpdateState([string]$RootPath) {
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
   try { return (Read-TaskPilotUtf8 $p | ConvertFrom-Json) } catch { return $null }
 }
+function Test-TaskPilotUpdatesEnabled([string]$RootPath) {
+  try {
+    $b = Read-TaskPilotBoard $RootPath
+    $settings = Get-TaskPilotProp $b.Data 'settings' $null
+    $au = Get-TaskPilotProp $settings 'automation' $null
+    if ($null -eq $au) { return $true }
+    return [bool](Get-TaskPilotProp $au 'updates' $true)
+  } catch { return $true }
+}
 function Invoke-TaskPilotSelfUpdate([string]$RootPath, [bool]$DryRun = $false) {
   $updater = Join-Path (Join-Path (Join-Path $RootPath "System") "scripts") "Update-TaskPilot.ps1"
   if (-not (Test-Path -LiteralPath $updater -PathType Leaf)) { throw "Update-TaskPilot.ps1 not found" }
+  if (-not (Test-TaskPilotUpdatesEnabled $RootPath)) {
+    return [pscustomobject]@{ ExitCode = 2; StdOut = ""; StdErr = "Updates are disabled in Settings."; TimedOut = $false }
+  }
   $ps = Get-TaskPilotPowerShellCommand
   $argsList = @()
   if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $argsList += @("-ExecutionPolicy", "Bypass") }

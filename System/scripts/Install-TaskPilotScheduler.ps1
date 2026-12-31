@@ -66,6 +66,7 @@ param(
   [switch]$Runner,
   [switch]$NoRunner,
   [switch]$RunnerOnly,
+  [switch]$NoSelfUpdate,
   [int]$WebPort = 8098,
   [string]$WebUser = $env:TASKPILOT_WEB_USER,
   [string]$WebPass = $env:TASKPILOT_WEB_PASS,
@@ -1050,7 +1051,7 @@ if ($DryRun) {
   if (-not $Awake) { Write-Output ("Interval=PT" + $EveryMinutes + "M") }
   Write-Output ("StartupFallback=" + $startupLnk)
   if ($Web) { Write-Output ("WebPort=" + $WebPort); Write-Output "WouldInstallWeb=true" }
-  if (-not $Awake) { Write-Output "WouldInstallToolsUpdate=true"; Write-Output "WouldInstallSelfUpdate=true" }
+  if (-not $Awake) { Write-Output "WouldInstallToolsUpdate=true"; if ($NoSelfUpdate) { Write-Output "WouldRemoveSelfUpdate=true" } else { Write-Output "WouldInstallSelfUpdate=true" } }
   if ($Runner -and -not $Awake) { Write-Output "WouldInstallRunner=true" }
   Write-Output "Would register the task below (no changes made):"
   Write-Output $xml
@@ -1081,10 +1082,17 @@ if (-not $onWindows) {
         $ur = Install-ToolsUpdateSchedule
         if ($ur.Ok) { Write-Output "ToolsUpdateInstalled=true" } else { Write-Output ("ToolsUpdateError=" + $ur.Error); $global:LASTEXITCODE = 1 }
       } catch { Write-Output ("ToolsUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
-      try {
-        $sr = Install-SelfUpdateSchedule
-        if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
-      } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+      if ($NoSelfUpdate) {
+        try {
+          $rm = Remove-SelfUpdateSchedule
+          Write-Output ("SelfUpdateRemoved=" + $(if ($rm) { "true" } else { "false" }))
+        } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+      } else {
+        try {
+          $sr = Install-SelfUpdateSchedule
+          if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
+        } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+      }
       if ($Runner) {
         try {
           $rr = Install-RunnerService
@@ -1140,10 +1148,17 @@ if ($ok) {
       $ur = Install-ToolsUpdateSchedule
       if ($ur.Ok) { Write-Output "ToolsUpdateInstalled=true" } else { Write-Output ("ToolsUpdateError=" + $ur.Error); $global:LASTEXITCODE = 1 }
     } catch { Write-Output ("ToolsUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
-    try {
-      $sr = Install-SelfUpdateSchedule
-      if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
-    } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+    if ($NoSelfUpdate) {
+      try {
+        $rm = Remove-SelfUpdateSchedule
+        Write-Output ("SelfUpdateRemoved=" + $(if ($rm) { "true" } else { "false" }))
+      } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+    } else {
+      try {
+        $sr = Install-SelfUpdateSchedule
+        if ($sr.Ok) { Write-Output "SelfUpdateInstalled=true" } else { Write-Output ("SelfUpdateError=" + $sr.Error); $global:LASTEXITCODE = 1 }
+      } catch { Write-Output ("SelfUpdateError=" + $_.Exception.Message); $global:LASTEXITCODE = 1 }
+    }
     if ($Runner) {
       try {
         $rr = Install-RunnerService

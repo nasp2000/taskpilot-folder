@@ -119,8 +119,10 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok (@($agents | Where-Object { $_.id -eq 'opencode' -and $_.kind -eq 'cli' -and @($_.platforms) -contains 'windows' -and @($_.platforms) -contains 'linux' }).Count -eq 1) "opencode registry is CLI Windows+Linux"
   Test-Ok ($h.Contains('id="agent-panel"') -and $h.Contains('/api/agent-run') -and $h.Contains('/api/agent-status')) "agent panel and API endpoints referenced in System/index.html"
   Test-Ok ($h.Contains('https://github.com/nasp2000/taskpilot-folder')) "footer repository link present"
+  Test-Ok ($h.Contains('class="foot-contrib"') -and $h.Contains('Contribua no GitHub para desenvolver o projeto') -and $h.Contains('CONTRIBUTING.md')) "footer has right-aligned contribution invitation"
+  Test-Ok (Test-Path -LiteralPath (Join-Path $Root "CONTRIBUTING.md")) "CONTRIBUTING.md present"
   Test-Ok ((Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Windows.vbs")) -and (Test-Path -LiteralPath (Join-Path $Root "TaskPilot-Linux.sh")) -and -not (Test-Path -LiteralPath (Join-Path $Root "index.html"))) "root launchers exist and index.html moved to System/"
-  Test-Ok ($h.Contains('id="update-box"') -and $h.Contains('/api/update') -and $h.Contains('TaskPilot updates')) "settings expose TaskPilot update check/apply controls"
+  Test-Ok ($h.Contains('id="update-box"') -and $h.Contains('/api/update') -and $h.Contains('TaskPilot updates') -and $h.Contains('id="btn-update-now"') -and $h.Contains('id="s-updates"') -and $h.Contains('id="update-warning"') -and -not $h.Contains('id="btn-update-check"')) "settings expose one update button, updates checkbox and local-changes warning"
   Test-Ok ($h.Contains('id="btn-agent-pause"') -and $h.Contains('id="btn-agent-stop"') -and $h.Contains('/api/agent-pause') -and $h.Contains('/api/agent-cancel')) "agent panel exposes pause and cancel controls"
   Test-Ok ($h.Contains('id="s-runner-service"') -and $h.Contains('runnerService')) "settings expose continuous runner service option"
   Test-Ok ($h.Contains('class="schedule hidden" id="schedule-card"') -and $h.Contains('function activeDefaultAgentId()') -and $h.Contains("classList.toggle('hidden', !show)") -and $h.Contains('id="s-mode-label"')) "Copilot schedule card hidden unless Copilot is the active default agent"
@@ -532,6 +534,9 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   $ax = @{ "X-TaskPilot" = "1" }
   $r1 = Invoke-Http "GET" ($base + "/api/update/status") $ax
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).ok -eq $true) "bridge update-status endpoint works"
+  $r1 = Invoke-Http "POST" ($base + "/api/schedule") $ax (@{ everyMinutes = 30; scheduler = $true; keepAwake = $false; web = $false; updates = $false } | ConvertTo-Json -Compress)
+  $schedRes = $r1.Text | ConvertFrom-Json
+  Test-Ok ($r1.Status -eq 200 -and $schedRes.updates -eq $false -and (@($schedRes.lines) -join " ") -match "WouldRemoveSelfUpdate=true") "bridge schedule API disables auto-update"
   $r1 = Invoke-Http "POST" ($base + "/api/agent-run") $ax "{}"
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).started -eq $true) "bridge agent-run starts background runner"
   $done = $false
@@ -583,6 +588,8 @@ Test-Run "Scheduler dry-run and Linux cron fake sandbox" {
   $inst = Join-Path $r "System/scripts/Install-TaskPilotScheduler.ps1"
   $res = Invoke-TestScript $inst @("-Root", $r, "-EveryMinutes", "30", "-Runner", "-DryRun")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "WouldInstallToolsUpdate=true" -and $res.StdOut -match "WouldInstallSelfUpdate=true" -and $res.StdOut -match "WouldInstallRunner=true") "scheduler dry-run reports tools/self-update/runner"
+  $res = Invoke-TestScript $inst @("-Root", $r, "-EveryMinutes", "30", "-NoSelfUpdate", "-DryRun")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "WouldRemoveSelfUpdate=true" -and $res.StdOut -notmatch "WouldInstallSelfUpdate=true") "scheduler dry-run honors NoSelfUpdate"
   if (-not $script:TestIsWin) {
     $fakebin = Join-Path $r "fakebin"; [void](New-Item -ItemType Directory -Path $fakebin -Force)
     $cronStore = Join-Path $r "fake-crontab.txt"
@@ -606,6 +613,11 @@ Test-Run "Scheduler dry-run and Linux cron fake sandbox" {
       Test-Ok ($res.ExitCode -eq 0 -and $cron.Contains("# taskpilot:TaskPilot-Watch") -and $cron.Contains("# taskpilot:TaskPilot-Tools-Update") -and $cron.Contains("# taskpilot:TaskPilot-Update")) "Linux installer writes watcher, tools and self-update cron lines"
       $res = Invoke-TestScript $inst @("-Root", $r, "-Status")
       Test-Ok ($res.StdOut -match "WatchInstalled=true" -and $res.StdOut -match "ToolsUpdateInstalled=true" -and $res.StdOut -match "SelfUpdateInstalled=true") "Linux status reports schedules"
+      $res = Invoke-TestScript $inst @("-Root", $r, "-EveryMinutes", "30", "-NoSelfUpdate")
+      $cron = if (Test-Path -LiteralPath $cronStore) { Get-Content -Raw -LiteralPath $cronStore } else { "" }
+      Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "SelfUpdateRemoved=true" -and -not $cron.Contains("# taskpilot:TaskPilot-Update") -and $cron.Contains("# taskpilot:TaskPilot-Watch")) "NoSelfUpdate removes auto-update cron and keeps watcher"
+      $res = Invoke-TestScript $inst @("-Root", $r, "-Status")
+      Test-Ok ($res.StdOut -match "SelfUpdateInstalled=false") "status reports auto-update off"
       $res = Invoke-TestScript $inst @("-Root", $r, "-Runner", "-RunnerOnly")
       $unitPath = Join-Path $xdgTmp "systemd/user/taskpilot-runner.service"
       $unit = if (Test-Path -LiteralPath $unitPath) { Get-Content -Raw -LiteralPath $unitPath } else { "" }
@@ -647,6 +659,7 @@ Test-Run "Self-update from local archive preserves user data" {
     try {
       $entries = @{
         "taskpilot-folder-main/README.md" = "# UPDATED NATIVE`n";
+        "taskpilot-folder-main/CONTRIBUTING.md" = "# CONTRIBUTING NATIVE`n";
         "taskpilot-folder-main/.gitignore" = "# UPDATED GITIGNORE`n";
         "taskpilot-folder-main/System/index.html" = $newIndex;
         "taskpilot-folder-main/System/scripts/TaskPilot-Watch.ps1" = (Get-Content -Raw -LiteralPath (Join-Path $r "System/scripts/TaskPilot-Watch.ps1"));
@@ -661,6 +674,15 @@ Test-Run "Self-update from local archive preserves user data" {
     } finally { $za.Dispose() }
   } finally { $fs.Close() }
   $upd = Join-Path $r "System/scripts/Update-TaskPilot.ps1"
+  $mIdx = [regex]::Match($localIndex, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
+  $objIdx = $mIdx.Groups[1].Value | ConvertFrom-Json
+  $objIdx.settings.automation | Add-Member -NotePropertyName updates -NotePropertyValue $false -Force
+  $offBlock = ConvertTo-Json -InputObject $objIdx -Depth 12
+  $offIndex = $localIndex.Substring(0, $mIdx.Groups[1].Index) + $offBlock + $localIndex.Substring($mIdx.Groups[1].Index + $mIdx.Groups[1].Length)
+  Write-TestText (Join-Path $r "System/index.html") $offIndex
+  $res = Invoke-TestScript $upd @("-Root", $r, "-ArchivePath", $zip, "-CommitSha", "native123")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "disabled in Settings" -and -not (Get-Content -Raw -LiteralPath (Join-Path $r "README.md")).Contains("UPDATED NATIVE")) "self-update skips when updates disabled in settings"
+  Write-TestText (Join-Path $r "System/index.html") $localIndex
   $res = Invoke-TestScript $upd @("-Root", $r, "-ArchivePath", $zip, "-CommitSha", "native123", "-DryRun")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "would update") "self-update dry-run reports change"
   Test-Ok (-not (Get-Content -Raw -LiteralPath (Join-Path $r "README.md")).Contains("UPDATED NATIVE")) "self-update dry-run writes nothing"
@@ -671,6 +693,7 @@ Test-Run "Self-update from local archive preserves user data" {
   }
   $res = Invoke-TestScript $upd @("-Root", $r, "-ArchivePath", $zip, "-CommitSha", "native123")
   Test-Ok ($res.ExitCode -eq 0 -and (Get-Content -Raw -LiteralPath (Join-Path $r "README.md")).Contains("UPDATED NATIVE")) "self-update applies source README"
+  Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r "CONTRIBUTING.md")).Contains("CONTRIBUTING NATIVE")) "self-update applies CONTRIBUTING.md"
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   Test-Ok ($html.Contains($marker) -and $html.Contains("Keep me")) "self-update merges new index with local tasks"
   Test-Ok ((Get-Content -Raw -LiteralPath (Join-Path $r ".gitignore")).Contains("UPDATED GITIGNORE")) "self-update replaces read-only/hidden .gitignore on Windows"
@@ -678,6 +701,26 @@ Test-Run "Self-update from local archive preserves user data" {
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "Work/evil.txt"))) "self-update does not write Work files"
   $st = Get-Content -Raw -LiteralPath (Join-Path $r "System/state/update-state.json") | ConvertFrom-Json
   Test-Ok ($st.commit -eq "native123" -and (Test-Path -LiteralPath (Join-Path $r ($st.backup + "/README.md")))) "self-update writes state and backup"
+}
+
+Test-Run "Core self-update guard respects updates checkbox" {
+  $r = New-TempRoot
+  $idxPath = Join-Path $r "System/index.html"
+  $html = Get-Content -Raw -LiteralPath $idxPath
+  $m = [regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
+  $obj = $m.Groups[1].Value | ConvertFrom-Json
+  $obj.settings.automation | Add-Member -NotePropertyName updates -NotePropertyValue $false -Force
+  $block = ConvertTo-Json -InputObject $obj -Depth 12
+  $off = $html.Substring(0, $m.Groups[1].Index) + $block + $html.Substring($m.Groups[1].Index + $m.Groups[1].Length)
+  Write-TestText $idxPath $off
+  $probe = Join-Path $r "probe.ps1"
+  Write-TestText $probe @'
+. (Join-Path $PSScriptRoot "System/scripts/TaskPilot-Core.ps1")
+$res = Invoke-TaskPilotSelfUpdate $PSScriptRoot $false
+Write-Output ("exit=" + $res.ExitCode + ";err=" + $res.StdErr)
+'@
+  $res = Invoke-TestScript $probe @()
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "exit=2" -and $res.StdOut -match "Updates are disabled in Settings") "Core update guard blocks manual API update when disabled"
 }
 
 Test-Run "Portable paths with spaces/apostrophe and tools policy" {

@@ -250,6 +250,9 @@
   .site-foot .foot-credit a { color: #fff; font-weight: 650; font-size: 12.5px; text-decoration: none; }
   .site-foot .foot-credit a:hover { text-decoration: underline; }
   .site-foot .foot-since { color: #cfe0ff; font-size: 11px; font-weight: 500; display: block; margin-top: 1px; }
+  .site-foot .foot-contrib { text-align: right; margin-top: 4px; font-size: 11px; }
+  .site-foot .foot-contrib a { color: #cfe0ff; text-decoration: none; }
+  .site-foot .foot-contrib a:hover { text-decoration: underline; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
   .opt-group { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--surface); }
   .opt-group > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 10px 0; font-size: 13.5px; font-weight: 650; color: var(--ink); }
@@ -489,6 +492,7 @@
 <footer class="site-foot">
   <div class="wrap">
     <div class="foot-credit"><a href="https://github.com/nasp2000/taskpilot-folder" target="_blank" rel="noopener noreferrer">Visite TaskPilot-Folder no GitHub</a><span class="foot-since">since 2025</span></div>
+    <div class="foot-contrib"><a href="https://github.com/nasp2000/taskpilot-folder/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribua no GitHub para desenvolver o projeto →</a></div>
   </div>
 </footer>
 
@@ -719,11 +723,12 @@
     <div class="fld" id="update-box">
       <label>TaskPilot updates</label>
       <div class="btn-row">
-        <button type="button" class="btn sm" id="btn-update-check">Check for updates</button>
         <button type="button" class="btn sm primary" id="btn-update-now">Update now</button>
       </div>
+      <label class="check-row" for="s-updates"><input id="s-updates" type="checkbox" checked> Allow automatic and manual updates</label>
+      <div class="warnings hidden" id="update-warning" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-warn"></use></svg><div><strong>Local changes you made to TaskPilot are lost on update.</strong> Source files (scripts, docs, UI) are overwritten; tasks/settings, Work/Done, state, tools and skills are preserved. Backups go to <code>System/Archive/update-backups/</code>.</div></div>
       <span class="hint" id="update-status">Auto-update: daily 04:30 (with watcher schedule).</span>
-      <span class="hint">Downloads source changes from <code>github.com/nasp2000/taskpilot-folder</code> into this folder; preserves tasks/settings, Work/Done, state, tools and learned skills; backups in <code>System/Archive/update-backups/</code>. Needs the TaskPilot launcher or web page.</span>
+      <span class="hint">Uncheck to disable auto-update and every update (the Update button is disabled). When checked, a notification warns that local changes to TaskPilot are lost. Downloads source changes from <code>github.com/nasp2000/taskpilot-folder</code>; needs the TaskPilot launcher or web page.</span>
     </div>
     <div class="fld">
       <label class="check-row" for="s-maint"><input id="s-maint" type="checkbox" checked> Weekly maintenance audit</label>
@@ -1749,7 +1754,8 @@
           webPassHash: typeof au.webPassHash === 'string' ? au.webPassHash : '',
           agentChoice: au.agentChoice === true,
           defaultAgent: typeof au.defaultAgent === 'string' && au.defaultAgent ? au.defaultAgent : 'copilot',
-          runnerService: au.runnerService === true
+          runnerService: au.runnerService === true,
+          updates: au.updates !== false
         };
       })(),
       maintenance: (function () {
@@ -2485,6 +2491,8 @@
     $('#s-autopaste').checked = auSet.autoPaste !== false;
     $('#s-agents').checked = auSet.agentChoice === true;
     $('#s-runner-service').checked = auSet.runnerService === true;
+    $('#s-updates').checked = auSet.updates !== false;
+    syncUpdateControls();
     refreshUpdateStatus();
     var defAgent = activeDefaultAgentId();
     populateAgentSelect($('#s-default-agent'), defAgent, false);
@@ -2566,7 +2574,8 @@
           autoPaste: winHost ? $('#s-autopaste').checked : prevAu.autoPaste !== false,
           agentChoice: $('#s-agents').checked,
           defaultAgent: $('#s-default-agent').value || prevAu.defaultAgent || 'copilot',
-          runnerService: $('#s-runner-service').checked
+          runnerService: $('#s-runner-service').checked,
+          updates: $('#s-updates').checked
         };
       })(),
       maintenance: { enabled: maintEnabled, days: maintDays, time: maintTime }
@@ -2577,8 +2586,10 @@
     if (bridgeMode) {
       var saved = await saveViaBridge();
       if (saved) await applyAutomation(true);
+      refreshUpdateStatus();
     } else {
       toast('Settings saved. Remember to save System/index.html.');
+      renderUpdateUI();
     }
   });
   $('#btn-delete').addEventListener('click', function () {
@@ -2881,10 +2892,23 @@
   }
   var updateState = null;
   function httpMode() { return (typeof bridgeMode !== 'undefined' && bridgeMode) || /^https?:$/.test(location.protocol); }
+  function savedUpdatesAllowed() {
+    var au = DATA.settings && DATA.settings.automation;
+    return !au || au.updates !== false;
+  }
+  function syncUpdateControls() {
+    var cb = $('#s-updates');
+    var on = cb ? cb.checked : savedUpdatesAllowed();
+    var btn = $('#btn-update-now');
+    if (btn) btn.disabled = !on;
+    var warn = $('#update-warning');
+    if (warn) warn.classList.toggle('hidden', !on);
+  }
   function renderUpdateUI() {
     var el = $('#update-status');
     if (!el) return;
-    if (!httpMode()) { el.textContent = 'Auto-update: daily 04:30 (with watcher). Open via TaskPilot launcher/web page to check or update now.'; return; }
+    if (!savedUpdatesAllowed()) { el.textContent = 'Updates disabled in Settings (automatic and manual).'; return; }
+    if (!httpMode()) { el.textContent = 'Auto-update: daily 04:30 (with watcher). Open via TaskPilot launcher/web page to update now.'; return; }
     if (updateState && (updateState.commit || updateState.lastChecked)) {
       var parts = [];
       if (updateState.commit) parts.push('installed ' + String(updateState.commit).slice(0, 7));
@@ -2903,6 +2927,9 @@
       .catch(function () { renderUpdateUI(); });
   }
   function runSelfUpdate(dryRun) {
+    var cb = $('#s-updates');
+    if (cb && !cb.checked) { toast('Updates are disabled in Settings.'); return; }
+    if (!savedUpdatesAllowed() && !cb) { toast('Updates are disabled in Settings.'); return; }
     if (!httpMode()) { toast('Open via TaskPilot launcher/web page to update.'); return; }
     var bc = $('#btn-update-check'), bn = $('#btn-update-now');
     if (bc) bc.disabled = true;
@@ -2921,8 +2948,11 @@
       .catch(function (e) { toast('Update failed: ' + (e && e.message ? e.message : String(e))); })
       .finally(function () { if (bc) bc.disabled = false; if (bn) bn.disabled = false; });
   }
-  $('#btn-update-check').addEventListener('click', function () { runSelfUpdate(true); });
   $('#btn-update-now').addEventListener('click', function () { runSelfUpdate(false); });
+  $('#s-updates').addEventListener('change', function () {
+    syncUpdateControls();
+    if (this.checked) toast('Warning: local changes you made to TaskPilot are lost on update.');
+  });
   var lastAgentState = null;
   var runnerPaused = false;
   function agentPanelVisible() {
@@ -3080,7 +3110,8 @@
       web: au.web !== false,
       webUser: au.webUser || '',
       webPassHash: au.webPassHash || '',
-      runner: au.runnerService === true
+      runner: au.runnerService === true,
+      updates: au.updates !== false
     };
     try {
       var r = await bridgeRequest('/api/schedule', { method: 'POST', body: body });
@@ -3113,11 +3144,14 @@
     var watchOn = (st.WatchInstalled === 'true' || st.WatchStartup === 'true');
     var awakeOn = (st.AwakeInstalled === 'true' || st.AwakeStartup === 'true');
     var webOn = (st.WebInstalled === 'true');
+    var wantUpdates = au.updates !== false;
+    var updatesOn = (st.SelfUpdateInstalled === 'true');
     var schedOk = wantSched ? (watchOn && String(st.EveryMinutes) === String(DATA.settings.everyMinutes)) : !watchOn;
+    var updatesOk = wantSched ? (wantUpdates ? updatesOn : !updatesOn) : !updatesOn;
     var winHost = isWindowsHost();
     var awakeOk = winHost ? (wantAwake ? awakeOn : !awakeOn) : true;
     var webOk = wantWeb ? webOn : !webOn;
-    if (schedOk && awakeOk && webOk) return false;
+    if (schedOk && updatesOk && awakeOk && webOk) return false;
     if (wantWeb && (!au.webUser || !au.webPassHash)) return false;
     return await applyAutomation(false);
   }
@@ -3248,6 +3282,7 @@
   setInterval(refreshTabLock, 4000);
   renderAll();
   refreshAgentStatus();
+  syncUpdateControls();
   refreshUpdateStatus();
 })();
 </script>
