@@ -77,7 +77,7 @@
   .models-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .models-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 20px; align-items: start; }
   .models-col { display: grid; gap: 14px; align-content: start; min-width: 0; }
-  .model-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--surface); }
+  .model-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--surface); min-width: 0; max-width: 100%; overflow: hidden; }
   .model-card > summary { cursor: pointer; font-weight: 700; font-size: 14.5px; list-style: none; }
   .model-card > summary::-webkit-details-marker { display: none; }
   .model-card > summary::before { content: "▸"; margin-right: 7px; font-weight: 400; color: var(--muted); }
@@ -88,7 +88,8 @@
   .mdl-table-wrap { overflow-x: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
   .mdl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .mdl-table th { text-align: left; padding: 5px 7px; background: var(--bg); color: var(--muted); font-weight: 700; white-space: nowrap; }
-  .mdl-table td { padding: 4px 7px; border-top: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
+  .mdl-table td { padding: 4px 7px; border-top: 1px solid var(--line); color: var(--ink); white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+  .mdl-table-wrap { max-width: 100%; }
   .mdl-table tr:nth-child(even) td { background: rgba(127,147,173,.06); }
   .mdl-sec { margin-top: 10px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
   .mdl-p { margin-top: 6px; font-size: 12px; color: var(--muted); }
@@ -3352,18 +3353,21 @@
       .replace(/modelos gratuitos/gi, 'free models').replace(/catálogo \(sem sonda\)/gi, 'catalog (not probed)')
       .replace(/catálogo/gi, 'catalog').replace(/sem sonda/gi, 'not probed').replace(/sessões/gi, 'sessions')
       .replace(/NÃO ATIVO/gi, 'NOT ACTIVE').replace(/\bgrátis\b/gi, 'free').replace(/\busados\b/gi, 'used')
-      .replace(/\bmodelos\b/gi, 'models').replace(/\bmodelo\b/gi, 'model').replace(/\bmais\b/gi, 'more');
+      .replace(/\bmodelos\b/gi, 'models').replace(/\bmodelo\b/gi, 'model').replace(/\bmais\b/gi, 'more')
+      .replace(/listado do site \(evita gastar tokens\)/gi, 'listed on site (saves tokens)')
+      .replace(/evita gastar tokens/gi, 'saves tokens').replace(/listado do site/gi, 'listed on site');
     return t.replace(/\s+/g, ' ').trim();
   }
   function stripMd(x) { return translateModelText(x); }
   function mdRow(line) { return String(line).trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); }); }
   function isMdSep(line) { return /^\|[\s:|-]+\|?$/.test(String(line).trim()); }
-  function renderMdReport(raw, editable, file) {
-    var lines = String(raw || '').split(/\r?\n/); var out = []; var i = 0;
+  function renderMdReport(raw, editable, file, sectionFilter) {
+    var lines = String(raw || '').split(/\r?\n/); var out = []; var i = 0; var skipSec = false;
     while (i < lines.length) {
       var ln = lines[i].trim();
       if (!ln) { i++; continue; }
-      if (ln.startsWith('## ')) { out.push('<div class="mdl-sec">' + esc(stripMd(ln.slice(3))) + '</div>'); i++; continue; }
+      if (ln.startsWith('## ')) { var secTitle = stripMd(ln.slice(3)); skipSec = !!(sectionFilter && !sectionFilter.test(secTitle)); if (!skipSec) out.push('<div class="mdl-sec">' + esc(secTitle) + '</div>'); i++; continue; }
+      if (skipSec) { i++; continue; }
       if (ln.startsWith('|') && i + 1 < lines.length && isMdSep(lines[i + 1])) {
         var head = mdRow(ln); i += 2; var rowsHtml = ''; var isSel = editable && head.length > 0 && stripMd(head[0]).toLowerCase() === 'sel';
         while (i < lines.length && lines[i].trim().startsWith('|')) {
@@ -3386,9 +3390,9 @@
     }
     return out.join('');
   }
-  function modelCard(title, file, summary, raw, editable) {
+  function modelCard(title, file, summary, raw, editable, sectionFilter) {
     return '<details class="model-card" open><summary>' + esc(title) + '</summary><div class="model-lines">' + summary + '</div>' +
-      renderMdReport(raw, editable, file) +
+      renderMdReport(raw, editable, file, sectionFilter) +
       (editable ? '<div class="mdl-actions"><button type="button" class="btn sm primary mdl-save" data-file="' + esc(file) + '">Save choices</button><span class="hint mdl-stat"></span></div>' : '') +
       '</details>';
   }
@@ -3399,8 +3403,8 @@
     var opSum = modelLine('models', (op.count || 0) + ' · ' + (op.updated || '')) + modelLine('Go', op.go) + modelLine('Free', op.free) + modelLine('recommended', op.recommended) + modelLine('most used', op.mostUsed);
     var hbSum = modelLine('models', (hb.count || 0) + ' · ' + (hb.updated || '')) + modelLine('OpenCode chain', hb.go) + (Array.isArray(hb.highlights) ? hb.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '');
     var flSum = modelLine('models', (fl.count || 0) + ' free · ' + (fl.updated || '')) + (Array.isArray(fl.highlights) ? fl.highlights.map(function (x) { var i = String(x).indexOf(':'); return i > 0 ? modelLine(x.slice(0, i), x.slice(i + 1).trim()) : modelLine('info', x); }).join('') : '');
-    body.innerHTML = '<div class="models-col">' + modelCard('OpenCode LLMs', 'opencode_llms.md', opSum, op.raw, true) + modelCard('Free LLMs', 'free_llm.md', flSum, fl.raw, false) + '</div>' +
-      '<div class="models-col">' + modelCard('Hermes fallback', 'hermes_fallback.md', hbSum, hb.raw, true) + '</div>';
+    body.innerHTML = '<div class="models-col">' + modelCard('OpenCode LLMs', 'opencode_llms.md', opSum, op.raw, true) + '</div>' +
+      '<div class="models-col">' + modelCard('Hermes fallback', 'hermes_fallback.md', hbSum, hb.raw, true, /^(Highlights|OpenCode)\b/i) + '</div>';
   }
   async function loadModels(announce) {
     if (!bridgeMode) { $('#btn-models').classList.add('hidden'); return; }
