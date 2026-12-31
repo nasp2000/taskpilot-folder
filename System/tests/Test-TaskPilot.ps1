@@ -804,7 +804,7 @@ $bk = Join-Path $r ("System/Archive/backups/" + $b.name + "/manifest.json")
 [System.IO.File]::WriteAllText($idx, "tampered")
 $rest = Restore-TaskPilotBackup $r $b.name
 $h = Get-TaskPilotHistory $r
-Write-Output ("folder=" + (@($f.entries | Where-Object { $_.type -eq "file" -and $_.path -eq "Test/hello.txt" }).Count))
+Write-Output ("folder=" + (@($f.entries | Where-Object { $_.type -eq "dir" -and $_.name -eq "Test" }).Count))
 Write-Output ("nested=" + (@((Get-TaskPilotFolderListing $r "work" "Test").entries | Where-Object { $_.name -eq "hello.txt" }).Count))
 Write-Output ("file=" + $ff.Name)
 Write-Output ("backup=" + (Test-Path -LiteralPath $bk))
