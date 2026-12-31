@@ -86,8 +86,13 @@
   #btn-models:not(.hidden) + #btn-schedule { margin-left: 0; }
   .search-wrap { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .search-wrap input { width: min(280px, 48vw); padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
-  .agent-search { flex: 0 1 160px; justify-content: flex-end; min-width: 110px; margin-left: 0; }
+  #agent-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main search" "side side"; gap: 5px 10px; align-items: center; padding: 6px 10px; }
+  #agent-panel .sched-main { grid-area: main; flex-wrap: wrap; overflow: visible; white-space: normal; }
+  #agent-panel .sched-detail { white-space: normal; overflow: visible; text-overflow: clip; max-width: none; }
+  #agent-panel .agent-search { grid-area: search; flex: 0 0 210px; justify-content: flex-end; min-width: 140px; margin-left: 0; }
   .agent-search input { width: 100%; height: 28px; padding: 3px 8px; font-size: 12px; }
+  #agent-panel .sched-side { grid-area: side; flex-wrap: wrap; justify-content: flex-start; }
+  #agent-panel .sched-side .btn.sm { white-space: nowrap; }
   .search-wrap input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(31, 95, 214, .16); }
   #history-dlg { width: min(920px, calc(100% - 32px)); max-height: min(90vh, 900px); }
   .hist-wrap { padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
@@ -486,6 +491,8 @@
     .sched-main { flex-wrap: wrap; flex: 1 1 100%; }
     .sched-side { flex-wrap: wrap; flex: 1 1 100%; }
     .sched-detail { max-width: 100%; }
+    #agent-panel { grid-template-columns: 1fr; grid-template-areas: "main" "search" "side"; }
+    #agent-panel .agent-search { justify-content: stretch; }
   }
   @media (max-width: 760px) {
     .grid2 { grid-template-columns: 1fr; }
@@ -572,10 +579,10 @@
       <span class="sched-summary" id="agent-summary"></span>
       <span class="sched-detail" id="agent-detail"></span>
     </div>
+    <div class="search-wrap agent-search" role="search">
+      <input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks" title="Search tasks by id, title, request, folder, agent or policy">
+    </div>
     <div class="sched-side">
-      <div class="search-wrap agent-search" role="search">
-        <input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks" title="Search tasks by id, title, request, folder, agent or policy">
-      </div>
       <button type="button" class="btn sm primary" id="btn-agent-run" title="Run one TaskPilot runner pass now">Run agent now</button>
       <button type="button" class="btn sm" id="btn-agent-refresh">Refresh</button>
       <button type="button" class="btn sm" id="btn-agent-pause" title="Pause or resume scheduling new CLI-agent tasks">Pause</button>
