@@ -727,10 +727,6 @@
       <span class="hint">Recovers stuck tasks. Transient failures retry twice (5, 15 min) then BLOCKED.</span>
     </div>
     <div class="fld">
-      <label class="check-row" for="s-notify"><input id="s-notify" type="checkbox" checked> Notify on Teams when a task is DONE or BLOCKED</label>
-      <span class="hint">Sent to the task requester (or the owner/channel if none). Needs the Teams notification flow or agent Teams action configured; see System/automations/TEAMS.md.</span>
-    </div>
-    <div class="fld">
       <label class="check-row" for="s-scheduler"><input id="s-scheduler" type="checkbox" checked> Set up the automatic schedule from this page (no admin)</label>
       <label class="check-row" id="s-web-label" for="s-web"><input id="s-web" type="checkbox"> Start the web page at boot (accessible on the local network)</label>
       <div id="s-web-auth" class="sched-grid">
@@ -801,7 +797,7 @@
     "everyMinutes": 30,
     "parallelism": 1,
     "staleMinutes": 60,
-    "notifyTeams": true,
+    "notifyTeams": false,
     "automation": {
       "scheduler": true,
       "keepAwake": true,
@@ -1775,7 +1771,7 @@
       everyMinutes: every,
       parallelism: par,
       staleMinutes: stale,
-      notifyTeams: st.notifyTeams === false ? false : true,
+      notifyTeams: st.notifyTeams === true,
       automation: (function () {
         var au = st.automation && typeof st.automation === 'object' ? st.automation : {};
         return {
@@ -2525,7 +2521,6 @@
     $('#s-every').value = DATA.settings.everyMinutes;
     $('#s-par').value = String(DATA.settings.parallelism);
     $('#s-stale').value = DATA.settings.staleMinutes;
-    $('#s-notify').checked = DATA.settings.notifyTeams !== false;
     var auSet = DATA.settings.automation || { scheduler: true, keepAwake: true, autoPaste: true, web: false };
     $('#s-scheduler').checked = auSet.scheduler !== false;
     $('#s-web').checked = auSet.web === true;
@@ -2608,7 +2603,6 @@
       everyMinutes: Math.round(every),
       parallelism: par,
       staleMinutes: Math.round(stale),
-      notifyTeams: $('#s-notify').checked,
       automation: (function () {
         var winHost = isWindowsHost();
         return {
@@ -2765,7 +2759,7 @@
       'You are working in the TaskPilot folder. Read System/AGENT.md and follow those rules. This does not need System/index.html open in a browser: System/index.html is just the file with the task JSON and settings.',
       '',
       'Settings in System/index.html: schedule ' + si.summary + ' — ' + (si.open ? 'open now.' : 'CLOSED now: do not start work, say it is outside the schedule and change nothing.') +
-        ' Check for work every ' + DATA.settings.everyMinutes + ' min. Parallelism: ' + parTxt + '. Stale claim timeout: ' + DATA.settings.staleMinutes + ' min. Teams notify on DONE/BLOCKED: ' + (DATA.settings.notifyTeams === false ? 'OFF' : 'ON') + '.',
+        ' Check for work every ' + DATA.settings.everyMinutes + ' min. Parallelism: ' + parTxt + '. Stale claim timeout: ' + DATA.settings.staleMinutes + ' min.',
       '',
       'Maintenance audit: ' + (DATA.settings.maintenance && DATA.settings.maintenance.enabled
         ? ('weekly on ' + DATA.settings.maintenance.days.join('/') + ' at/after ' + DATA.settings.maintenance.time + ' (local); catch-up if lastAuditDate is older than 7 days. Check System/state/maintenance-state.json; if due, run the weekly audit per System/AGENT.md and System/audits/README.md: report System/audits/audit-YYYY-Www.md, index System/audits/INDEX.md, follow-up proposals System/audits/FOLLOW-UP.md (P-YYYY-Www-N), size & organisation section (logs/System/Archive/Temp/index/DB), state fields lastAuditDate/lastAuditWeek/lastAuditReport/openFollowUps/updated; propose only, do not change rules/settings yourself).')
