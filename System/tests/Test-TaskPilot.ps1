@@ -787,6 +787,37 @@ Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   Test-Ok ($res.ExitCode -eq 0 -and -not (Get-Content -Raw -LiteralPath (Join-Path $u "README.md")).Contains("stale local") -and (Test-Path -LiteralPath (Join-Path $u "Work/keep.txt")) -and $uh.Contains("Keep sync task") -and (Test-Path -LiteralPath (Join-Path $u "System/scripts/Sync-TaskPilot.ps1"))) "sync updates source while preserving target tasks and Work files"
 }
 
+Test-Run "Folder browser, backup/restore and history health (native)" {
+  $r = New-TempRoot
+  [void](New-Item -ItemType Directory -Force -Path (Join-Path $r "Work/Test"))
+  Write-TestText (Join-Path $r "Work/Test/hello.txt") "hello"
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"History task","folder":"Test","request":"x"}'))
+  $probe = Join-Path $r "probe-native.ps1"
+  Write-TestText $probe @'
+. (Join-Path $PSScriptRoot "System/scripts/TaskPilot-Core.ps1")
+$r = $PSScriptRoot
+$f = Get-TaskPilotFolderListing $r "work" ""
+$ff = Resolve-TaskPilotFolderFile $r "work" "Test/hello.txt"
+$idx = Join-Path $r "System/index.html"; $orig = [System.IO.File]::ReadAllText($idx)
+$b = New-TaskPilotBackup $r
+$bk = Join-Path $r ("System/Archive/backups/" + $b.name + "/manifest.json")
+[System.IO.File]::WriteAllText($idx, "tampered")
+$rest = Restore-TaskPilotBackup $r $b.name
+$h = Get-TaskPilotHistory $r
+Write-Output ("folder=" + (@($f.entries | Where-Object { $_.type -eq "file" -and $_.path -eq "Test/hello.txt" }).Count))
+Write-Output ("nested=" + (@((Get-TaskPilotFolderListing $r "work" "Test").entries | Where-Object { $_.name -eq "hello.txt" }).Count))
+Write-Output ("file=" + $ff.Name)
+Write-Output ("backup=" + (Test-Path -LiteralPath $bk))
+Write-Output ("restored=" + ([System.IO.File]::ReadAllText($idx) -eq $orig))
+Write-Output ("safety=" + ([bool]($rest.safetyBackup -like "pre-restore-*")))
+Write-Output ("history=" + ([bool]($null -ne $h.health -and @($h.localBackups).Count -ge 1 -and @($h.snapshots).Count -ge 1)))
+'@
+  $res = Invoke-TestScript $probe @()
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "folder=1" -and $res.StdOut -match "nested=1" -and $res.StdOut -match "file=hello.txt") "folder browser lists folders and files"
+  Test-Ok ($res.StdOut -match "backup=True" -and $res.StdOut -match "restored=True" -and $res.StdOut -match "safety=True") "backup and restore recover the board with safety backup"
+  Test-Ok ($res.StdOut -match "history=True") "history exposes health, snapshots and local backups"
+}
+
 Test-Run "Portable paths with spaces/apostrophe and tools policy" {
   $spaceRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("TaskPilot Native " + [guid]::NewGuid().ToString("N").Substring(0, 6) + " 'USB ç")
   [void](New-Item -ItemType Directory -Path $spaceRoot -Force)

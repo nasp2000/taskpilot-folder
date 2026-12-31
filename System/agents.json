@@ -42,7 +42,7 @@
       "modelsArgs": [
         "models"
       ],
-      "timeoutMinutes": 30,
+      "timeoutMinutes": 60,
       "recommendedModels": [],
       "sessionArgs": [
         "--session",
