@@ -3348,7 +3348,11 @@
   function translateModelText(x) {
     var t = String(x || '').replace(/\*\*/g, '').replace(/`/g, '').trim();
     for (var i = 0; i < MODEL_EN.length; i++) { if (MODEL_EN[i][0].test(t)) { t = t.replace(MODEL_EN[i][0], MODEL_EN[i][1]); break; } }
-    t = t.replace(/escolha do Nuno/gi, '').replace(/\bNuno\b/g, 'owner')
+    t = t.replace(/Gastam menos por mensagem/gi, 'Fewer tokens per message')
+      .replace(/mais rápido/gi, 'faster').replace(/mais lento/gi, 'slower').replace(/mais pedidos\/dia/gi, 'more requests/day')
+      .replace(/rápido/gi, 'fast').replace(/lento/gi, 'slow').replace(/temporário/gi, 'temporary')
+      .replace(/só certas regiões/gi, 'certain regions only').replace(/pedidos\/dia/gi, 'requests/day')
+      .replace(/escolha do Nuno/gi, '').replace(/\bNuno\b/g, 'owner')
       .replace(/incluídos\/mês/gi, 'included/month').replace(/\/mês/gi, '/month').replace(/\bmês\b/gi, 'month')
       .replace(/modelos gratuitos/gi, 'free models').replace(/catálogo \(sem sonda\)/gi, 'catalog (not probed)')
       .replace(/catálogo/gi, 'catalog').replace(/sem sonda/gi, 'not probed').replace(/sessões/gi, 'sessions')
