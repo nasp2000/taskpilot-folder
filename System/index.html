@@ -225,6 +225,8 @@
   .chip.prio-normal { color: #3d4a60; }
   .chip.start { color: #1749a8; background: #eef4ff; border-color: #cddcfb; }
   .chip.prio-low { color: #556174; background: #f6f7fa; }
+  .chip.policy-paid { color: #991b13; background: #fde8e6; border-color: #f4b7b1; }
+  .chip.policy-free_daily, .chip.policy-free_unlimited { color: #0f6a3a; background: #e3f6ea; border-color: #a9ddbd; }
 
   .task-details { margin-top: 6px; }
   .task-details > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); user-select: none; }
@@ -2042,6 +2044,20 @@
       '<p class="v">' + esc(value) + '</p></div>';
   }
 
+  function policyShort(v) {
+    v = String(v || 'normal');
+    if (v === 'free_daily') return 'Free daily only';
+    if (v === 'free_unlimited') return 'Free unlimited only';
+    if (v === 'paid') return 'Paid (Go)';
+    return 'Normal (free → Go)';
+  }
+  function policyLong(v) {
+    v = String(v || 'normal');
+    if (v === 'free_daily') return 'Free daily only (free models; Go blocked until free resets)';
+    if (v === 'free_unlimited') return 'Free unlimited only (unlimited models; wins over free/paid)';
+    if (v === 'paid') return 'Paid (Go models only; blocked in free_only mode)';
+    return 'Normal (free first, then Go; listens to quota/peak/holds)';
+  }
   function taskHtml(t, idxInAll, total) {
     var folder = t.folder || '';
     var pathLabel = folder ? ('Work/' + folder + ' → Done/' + folder) : 'Work/ → Done/';
@@ -2054,6 +2070,10 @@
     if (t.requiresReview) chips.push('<span class="chip">Approval required</span>');
     if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip">Agent: ' + esc(agentName(t.agent)) + '</span>');
     if (t.model && t.agent !== 'copilot') chips.push('<span class="chip">Model: ' + esc(t.model) + '</span>');
+    if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip policy-' + esc(String(t.modelPolicy || 'normal').replace(/[^a-z_]/g, '')) + '">Policy: ' + esc(policyShort(t.modelPolicy)) + '</span>');
+    if (t.modelFree && t.agent !== 'copilot') chips.push('<span class="chip">Free: ' + esc(t.modelFree) + '</span>');
+    if (t.modelGo && t.agent !== 'copilot') chips.push('<span class="chip">Go: ' + esc(t.modelGo) + '</span>');
+    if (t.modelUnlimited && t.agent !== 'copilot') chips.push('<span class="chip">Unlimited: ' + esc(t.modelUnlimited) + '</span>');
     if (t.session && t.agent !== 'copilot') chips.push('<span class="chip">Session: ' + esc(t.session) + '</span>');
     chips.push('<span class="chip prio-' + esc(t.priority.toLowerCase()) + '">Priority: ' + esc(t.priority) + '</span>');
     chips.push('<span class="chip path">' + esc(pathLabel) + '</span>');
@@ -2072,6 +2092,12 @@
     }
     body += fieldHtml('Checkpoint / resume point', t.checkpoint, 'wide');
     body += fieldHtml('Acceptance criteria', t.criteria);
+    if (t.agent && t.agent !== 'copilot') {
+      body += fieldHtml('Model policy', policyLong(t.modelPolicy));
+      if (t.modelFree) body += fieldHtml('Free model override', t.modelFree);
+      if (t.modelGo) body += fieldHtml('Go model override', t.modelGo);
+      if (t.modelUnlimited) body += fieldHtml('Unlimited model override', t.modelUnlimited);
+    }
     if (t.state === 'REOPEN' && t.reopenNote.trim()) body += fieldHtml('Reopen note', t.reopenNote);
     else if (t.reopenNote.trim() && t.state !== 'DONE') body += fieldHtml('Reopen note', t.reopenNote);
     body += fieldHtml('Last progress', t.lastProgress);
