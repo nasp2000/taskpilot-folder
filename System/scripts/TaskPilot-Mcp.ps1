@@ -133,7 +133,7 @@ $script:MutatorClaim = {
 $script:MutatorUpdate = {
   param($data, $ctx)
   $task = Get-TaskPilotTaskOrThrow $data (Get-TaskPilotArgString $ctx 'id')
-  $allowed = @('state','lastProgress','missing','output','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt')
+  $allowed = @('state','lastProgress','missing','output','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','modelPolicy','modelFree','modelGo','modelUnlimited','model','agent','session','priority','folder')
   $touched = 0
   foreach ($k in @($ctx.Keys)) {
     $key = [string]$k
