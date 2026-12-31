@@ -4,12 +4,12 @@ TaskPilot keeps Hermes as the orchestrator (Joana) while TaskPilot owns the boar
 
 ## Files
 - `System/automations/HERMES_PROMPT.md` — English Joana prompt installed into the Hermes cron job.
-- `System/scripts/TaskPilot-Hermes.ps1` — native CLI for Hermes: `prompt`, `install-job`, `status`, `import-models`, `eligible`, `qget`, `qdetect`, `mark-limit`, `mode`, `hold`, `brief-similarity`, `launch`, `gate`, `notify`.
+- **Agents use only TaskPilot MCP** (`TaskPilot-Mcp.ps1 -Mcp`): board tools plus orchestration tools `taskpilot_eligible`, `taskpilot_qget`, `taskpilot_launch`, `taskpilot_runner_status`, `taskpilot_gate`, `taskpilot_brief_similarity`, `taskpilot_qdetect`. Internal implementation: `System/scripts/TaskPilot-Orchestration.ps1` (not an agent integration surface).
 - `System/scripts/TaskPilot-Models.ps1` — shared free→Go quota, peak, cooldown, rate-limit detection and brief guard (used by the runner too).
 - `System/state/hermes/` — runtime (ignored): `opencode_llms.md`, `feriados_cn.txt`, `quota.state`, `cooldown`, `mode`, `runs/`, `heavy-*.lock`, `notifications.jsonl`.
 
 ## Install / update the Hermes job
-`pwsh -NoProfile -File System/scripts/TaskPilot-Hermes.ps1 -Root <in-use-folder> -Command install-job -Enable`
+`pwsh -NoProfile -File System/scripts/TaskPilot-Orchestration.ps1 -Root <in-use-folder> -Command install-job -Enable` (setup only; agents never call this script)
 Windows: same with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...`.
 
 The command discovers Hermes (`-HermesHome`, `HERMES_HOME`, or `%USERPROFILE%\.hermes` / `~/.hermes`), backs up `cron/jobs.json`, updates the existing Tarefas job (or creates `taskpilot-tick`), sets the English prompt, TaskPilot root workdir, schedule from `everyMinutes`, and preserves existing `skills` (e.g. `joana-email`) and delivery target. Restart the Hermes scheduler/gateway if it caches jobs.
@@ -18,7 +18,7 @@ The command discovers Hermes (`-HermesHome`, `HERMES_HOME`, or `%USERPROFILE%\.h
 - Email/IMAP wake + completion email stay with Hermes (`joana-email` skill/config); email intake creates/updates TaskPilot tasks via `TaskPilot-Mcp.ps1` CLI.
 - Telegram stays as the Hermes job delivery target; send deltas only on real changes.
 - Boards/API checks use existing Hermes tooling; results are written to TaskPilot task progress, never to old Tarefas files.
-- `TaskPilot-Hermes.ps1 -Command notify` appends structured events to `System/state/hermes/notifications.jsonl` for the orchestrator to send.
+- Runner appends task events to `System/state/hermes/notifications.jsonl` for the orchestrator to send; no external delivery inside TaskPilot.
 
 ## Model policy (ported from Tarefas)
 - Copy a Tarefas model list with `-Command import-models -SourceDir <Tarefas folder>` (copies `modelos/opencode_llms.md` and `feriados_cn.txt`; refreshes `recommendedModels`).

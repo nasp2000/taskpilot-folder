@@ -209,7 +209,7 @@ Test-Run "MCP stdio protocol" {
   if ($replies.Count -eq 4) { try { $initOk = ([string]$replies[0].result.serverInfo.name -eq "TaskPilot") } catch { $initOk = $false } }
   if (-not $initOk) { Write-Host ("  MCP debug count=" + $replies.Count + " first=" + (($replies[0] | ConvertTo-Json -Compress -Depth 8))) }
   Test-Ok $initOk "MCP initialize ignores notification and responds"
-  Test-Ok (@($replies[1].result.tools).Count -eq 9) "MCP tools/list exposes 9 tools"
+  Test-Ok (@($replies[1].result.tools).Count -eq 16) "MCP tools/list exposes 16 tools"
   $listObj = ($replies[2].result.content[0].text | ConvertFrom-Json)
   Test-Ok ($replies[2].result.isError -eq $false -and $listObj.count -ge 1) "MCP tools/call taskpilot_list returns tasks"
   Test-Ok ($replies[3].error.code -eq -32601) "MCP unknown method error -32601"
@@ -743,9 +743,9 @@ Write-Output ("exit=" + $res.ExitCode + ";err=" + $res.StdErr)
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "exit=2" -and $res.StdOut -match "Updates are disabled in Settings") "Core update guard blocks manual API update when disabled"
 }
 
-Test-Run "Hermes orchestrator CLI, model policy, gate and clean sync" {
+Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   $r = New-TempRoot
-  $hermesScript = Join-Path $r "System/scripts/TaskPilot-Hermes.ps1"
+  $hermesScript = Join-Path $r "System/scripts/TaskPilot-Orchestration.ps1"
   $hh = Join-Path $r "fake-hermes"; [void](New-Item -ItemType Directory -Force -Path (Join-Path $hh "cron"))
   Write-TestText (Join-Path $hh "cron/jobs.json") '{"jobs":[{"id":"legacy1","name":"tarefas-tick","enabled":true,"skills":["joana-email"],"deliver":"telegram:1","workdir":"/old","prompt":"old tarefas"}],"updated_at":""}'
   $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "install-job", "-HermesHome", $hh)

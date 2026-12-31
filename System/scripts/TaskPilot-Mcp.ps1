@@ -238,6 +238,36 @@ $script:MutatorReject = {
   return $task
 }
 
+function Invoke-TaskPilotOrchestration([string]$Command, [hashtable]$ArgsMap) {
+  $orch = Join-Path $PSScriptRoot "TaskPilot-Orchestration.ps1"
+  if (-not (Test-Path -LiteralPath $orch -PathType Leaf)) { throw "TaskPilot-Orchestration.ps1 not found" }
+  $ps = Get-TaskPilotPowerShellCommand
+  $a = @()
+  if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $a += @("-ExecutionPolicy", "Bypass") }
+  $a += @("-NoProfile", "-File", $orch, "-Root", $Root, "-Command", $Command)
+  $get = { param($k) if ($ArgsMap.ContainsKey($k) -and $null -ne $ArgsMap[$k]) { [string]$ArgsMap[$k] } else { "" } }
+  switch ($Command) {
+    "qget" { $a += @("-TaskId", (& $get "id")) }
+    "launch" { $a += @("-TaskId", (& $get "id")); if ($ArgsMap["dryRun"] -eq $true) { $a += "-DryRun" } }
+    "gate" {
+      $a += @("-GateAction", (& $get "action")); if (& $get "lane") { $a += @("-Lane", (& $get "lane")) }
+      if (& $get "id") { $a += @("-Id", (& $get "id")) }
+      if (& $get "pid") { $a += @("-ProcessId", (& $get "pid")) }
+      if (& $get "limitMinutes") { $a += @("-LimitMinutes", (& $get "limitMinutes")) }
+      if (& $get "board") { $a += @("-Board", (& $get "board")) }
+    }
+    "brief-similarity" { $a += @("-Brief", (& $get "brief"), "-PreviousBrief", (& $get "previousBrief")) }
+    "qdetect" { $a += @("-LogPath", (& $get "logPath")); if (& $get "provider") { $a += @("-Provider", (& $get "provider")) } }
+    "mark-limit" { $a += @("-Verdict", (& $get "verdict"), "-TaskId", (& $get "id")); if (& $get "provider") { $a += @("-Provider", (& $get "provider")) }; if (& $get "retryMin") { $a += @("-RetryMin", (& $get "retryMin")) } }
+  }
+  $res = Invoke-TaskPilotProcess -FilePath $ps -Arguments $a -WorkingDirectory $Root -TimeoutSeconds 60
+  $txt = ([string]$res.StdOut).Trim()
+  if ($txt) { try { return (ConvertFrom-Json -InputObject $txt) } catch { } }
+  $err = (([string]$res.StdErr) + " " + $txt).Trim()
+  if ($err) { throw ("orchestration " + $Command + " failed (exit " + $res.ExitCode + "): " + $err) }
+  return [ordered]@{ ok = ($res.ExitCode -eq 0); exitCode = $res.ExitCode }
+}
+
 function Invoke-TaskPilotTool([string]$Name, [hashtable]$ArgsMap) {
   switch ($Name) {
     'taskpilot_list' { return (Invoke-TaskPilotList $Root $ArgsMap) }
@@ -249,6 +279,13 @@ function Invoke-TaskPilotTool([string]$Name, [hashtable]$ArgsMap) {
     'taskpilot_block' { return (Invoke-TaskPilotMutate $Root $script:MutatorBlock $ArgsMap) }
     'taskpilot_approve' { return (Invoke-TaskPilotMutate $Root $script:MutatorApprove $ArgsMap) }
     'taskpilot_reject' { return (Invoke-TaskPilotMutate $Root $script:MutatorReject $ArgsMap) }
+    'taskpilot_eligible' { return (Invoke-TaskPilotOrchestration 'eligible' $ArgsMap) }
+    'taskpilot_qget' { return (Invoke-TaskPilotOrchestration 'qget' $ArgsMap) }
+    'taskpilot_launch' { return (Invoke-TaskPilotOrchestration 'launch' $ArgsMap) }
+    'taskpilot_runner_status' { return (Invoke-TaskPilotOrchestration 'runner-status' $ArgsMap) }
+    'taskpilot_gate' { return (Invoke-TaskPilotOrchestration 'gate' $ArgsMap) }
+    'taskpilot_brief_similarity' { return (Invoke-TaskPilotOrchestration 'brief-similarity' $ArgsMap) }
+    'taskpilot_qdetect' { return (Invoke-TaskPilotOrchestration 'qdetect' $ArgsMap) }
     default { throw ('unknown taskpilot tool: ' + $Name) }
   }
 }
@@ -379,6 +416,13 @@ function Get-TaskPilotToolDefinitions {
         required = @('id','note')
       }
     }
+    [ordered]@{ name = 'taskpilot_eligible'; description = 'List runnable TaskPilot tasks (NEW/REOPEN) ordered by priority and board order.'; inputSchema = [ordered]@{ type = 'object'; properties = [ordered]@{} } }
+    [ordered]@{ name = 'taskpilot_qget'; description = 'Choose the model for a runnable task using TaskPilot policy (free/Go, quota, peak, cooldowns, holds). Returns {ok,blocked,taskId,model,reason,retryAfterEpoch}.'; inputSchema = [ordered]@{ type = 'object'; properties = [ordered]@{ id = [ordered]@{ type = 'string'; description = 'Task id, e.g. T1.' } }; required = @('id') } }
+    [ordered]@{ name = 'taskpilot_launch'; description = 'Launch the TaskPilot runner detached for a runnable task (checks model policy and parallel slots). Returns {ok,taskId,pid,model,log}.'; inputSchema = [ordered]@{ type = 'object'; properties = [ordered]@{ id = [ordered]@{ type = 'string' }; dryRun = [ordered]@{ type = 'boolean' } }; required = @('id') } }
+    [ordered]@{ name = 'taskpilot_runner_status'; description = 'Return runner status: paused flag, last runner state, quota state, active holds and model list availability.'; inputSchema = [ordered]@{ type = 'object'; properties = [ordered]@{} } }
+    [ordered]@{ name = 'taskpilot_gate'; description = 'Heavy-work gate (build/pipe lanes, mutually exclusive): action=status|check|acquire|release|reap|who with lane, id, pid, limitMinutes, board.'; inputSchema = [ordered]@{ type = 'object'; properties = [ordered]@{ action = [ordered]@{ type = 'string'; enum = @('status','check','acquire','release','reap','who') }; lane = [ordered]@{ type = 'string'; enum = @('build','pipe') }; id = [ordered]@{ type = 'string' }; pid = [ordered]@{ type = 'integer' }; limitMinutes = [ordered]@{ type = 'integer' }; board = [ordered]@{ type = 'string' } }; required = @('action') } }
+    [ordered]@{ name = 'taskpilot_brief_similarity'; description = 'Compare two brief files; returns similarity 0..1 and blocked when >= 0.99.'; inputSchema = [ordered]@{ type = 'object'; properties = [ordered]@{ brief = [ordered]@{ type = 'string' }; previousBrief = [ordered]@{ type = 'string' } }; required = @('brief','previousBrief') } }
+    [ordered]@{ name = 'taskpilot_qdetect'; description = 'Classify an agent run log (OK/FREE_LIMIT/PAID_LIMIT/AUTH_ERROR) and return retry minutes.'; inputSchema = [ordered]@{ type = 'object'; properties = [ordered]@{ logPath = [ordered]@{ type = 'string' }; provider = [ordered]@{ type = 'string' } }; required = @('logPath') } }
   )
   return $tools
 }
@@ -493,6 +537,13 @@ try {
     'block' { $result = Invoke-TaskPilotMutate $Root $script:MutatorBlock $argsMap }
     'approve' { $result = Invoke-TaskPilotMutate $Root $script:MutatorApprove $argsMap }
     'reject' { $result = Invoke-TaskPilotMutate $Root $script:MutatorReject $argsMap }
+    'eligible' { $result = Invoke-TaskPilotOrchestration 'eligible' $argsMap }
+    'qget' { $result = Invoke-TaskPilotOrchestration 'qget' $argsMap }
+    'launch' { $result = Invoke-TaskPilotOrchestration 'launch' $argsMap }
+    'runner-status' { $result = Invoke-TaskPilotOrchestration 'runner-status' $argsMap }
+    'gate' { $result = Invoke-TaskPilotOrchestration 'gate' $argsMap }
+    'brief-similarity' { $result = Invoke-TaskPilotOrchestration 'brief-similarity' $argsMap }
+    'qdetect' { $result = Invoke-TaskPilotOrchestration 'qdetect' $argsMap }
     default { throw ('unknown command: ' + $cmd) }
   }
   $text = ConvertTo-Json -InputObject $result -Depth 25

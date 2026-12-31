@@ -1,5 +1,6 @@
-# TaskPilot Hermes/Joana orchestration CLI (native PowerShell, Windows + Linux, English).
-# Usage: pwsh -NoProfile -File System/scripts/TaskPilot-Hermes.ps1 -Root <root> -Command <cmd> [options]
+# TaskPilot internal orchestration library/CLI (native PowerShell, Windows + Linux, English).
+# Agents use the TaskPilot MCP server; this file is the internal implementation used by MCP and setup commands.
+# Usage: pwsh -NoProfile -File System/scripts/TaskPilot-Orchestration.ps1 -Root <root> -Command <cmd> [options]
 param(
   [string]$Root = "",
   [Parameter(Mandatory = $true)][string]$Command,
@@ -192,6 +193,25 @@ try {
       Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; free = @($table.Free).Count; go = @($table.Go).Count; unlimited = @($table.Unlimited).Count; recommended = @($rec).Count }) -Compress)
       exit 0
     }
+    "runner-status" {
+      $stDir = Join-Path (Join-Path (Join-Path $Root "System") "state")
+      $rs = $null
+      try { $rp = Join-Path $stDir "runner-state.json"; if (Test-Path -LiteralPath $rp -PathType Leaf) { $rs = Read-TaskPilotUtf8 $rp | ConvertFrom-Json } } catch { }
+      $hdir = Get-TaskPilotHermesStateDir $Root
+      $holds = @()
+      try {
+        $cp = Join-Path $hdir "cooldown"; $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+        if (Test-Path -LiteralPath $cp -PathType Leaf) {
+          foreach ($l in [System.IO.File]::ReadAllLines($cp, [System.Text.Encoding]::UTF8)) {
+            $a = $l.Trim() -split '\s+', 3; if ($a.Count -lt 2) { continue }; $u = 0
+            if ([int64]::TryParse($a[1], [ref]$u) -and $u -gt $nowE) { $holds += [ordered]@{ scope = $a[0]; untilEpoch = $u; reason = $(if ($a.Count -ge 3) { $a[2] } else { "cooldown" }) } }
+          }
+        }
+      } catch { }
+      $paused = Test-Path -LiteralPath (Join-Path $stDir "runner-paused.txt") -PathType Leaf
+      Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; paused = $paused; runner = $rs; quota = (Get-TaskPilotQuotaState $Root (Get-TaskPilotLisbonNow)); holds = $holds; modelList = (Get-TaskPilotModelTable $Root).Found }) -Depth 8)
+      exit 0
+    }
     "eligible" {
       $boardObj = Read-TaskPilotBoard $Root
       $prio = @{ High = 0; Normal = 1; Low = 2 }
@@ -353,6 +373,6 @@ try {
     default { throw ("unknown command: " + $Command) }
   }
 } catch {
-  [Console]::Error.WriteLine("TaskPilot-Hermes: ERROR: " + $_.Exception.Message)
+  [Console]::Error.WriteLine("TaskPilot-Orchestration: ERROR: " + $_.Exception.Message)
   exit 1
 }
