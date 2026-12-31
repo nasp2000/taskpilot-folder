@@ -291,6 +291,9 @@
   }
   .dlg-x:hover { background: #f1f4f8; color: var(--ink); }
   #task-form, #sched-form { padding: 16px 20px 0; display: grid; gap: 14px; }
+  #sched-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-items: start; }
+  .sched-col { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  #sched-form > .sched-help, #sched-form > .dlg-foot { grid-column: 1 / -1; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .tpl-fields { display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #f8fafc; }
   .fld { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
@@ -411,6 +414,7 @@
     .head-actions { width: 100%; }
     .head-actions .btn { flex: 1 1 auto; }
     #btn-schedule { margin-left: 0; }
+    #sched-form { grid-template-columns: 1fr; }
     .task { padding: 14px 14px 10px; }
     .icon-btn { width: 34px; height: 34px; }
     .btn.sm { min-height: 34px; }
@@ -684,6 +688,7 @@
     <button type="button" class="dlg-x" id="sched-x" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
   </div>
   <form id="sched-form">
+    <div class="sched-col">
     <div class="fld theme-row">
       <label for="s-theme">Theme</label>
       <select id="s-theme">
@@ -727,6 +732,8 @@
       <input id="s-stale" type="number" min="1" max="1440" step="1" value="60" required>
       <span class="hint">Recovers stuck tasks. Transient failures retry twice (5, 15 min) then BLOCKED.</span>
     </div>
+    </div>
+    <div class="sched-col">
     <div class="fld">
       <label class="check-row" for="s-scheduler"><input id="s-scheduler" type="checkbox" checked> Set up the automatic schedule from this page (no admin)</label>
       <label class="check-row" id="s-web-label" for="s-web"><input id="s-web" type="checkbox"> Start the web page at boot (accessible on the local network)</label>
@@ -767,6 +774,7 @@
         <input id="s-maint-time" type="time" value="08:00">
       </div>
       <span class="hint">Audit report: <code>System/audits/audit-YYYY-Www.md</code> · index: <code>System/audits/INDEX.md</code> · proposals: <code>System/audits/FOLLOW-UP.md</code>. Also rotates old logs/snapshots; proposes only.</span>
+    </div>
     </div>
     <p class="sched-help">Local time, start inclusive, end exclusive. End before start crosses midnight. Read by TaskPilot.</p>
     <div class="dlg-foot">
