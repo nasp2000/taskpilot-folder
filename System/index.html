@@ -197,7 +197,13 @@
   .chip.start { color: #1749a8; background: #eef4ff; border-color: #cddcfb; }
   .chip.prio-low { color: #556174; background: #f6f7fa; }
 
-  .task-body { margin-top: 12px; display: grid; gap: 10px; }
+  .task-details { margin-top: 10px; }
+  .task-details > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); user-select: none; }
+  .task-details > summary::-webkit-details-marker { display: none; }
+  .task-details > summary::before { content: "▸"; font-weight: 400; }
+  .task-details[open] > summary::before { content: "▾"; }
+  .task-details > summary:hover { color: var(--ink); }
+  .task-body { margin-top: 10px; display: grid; gap: 10px; }
   .img-preview { display: flex; flex-wrap: wrap; gap: 8px; }
   .img-preview:empty { display: none; }
   .img-thumb { position: relative; width: 74px; height: 74px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #f1f4f8; }
@@ -2036,7 +2042,7 @@
         '<span class="badge" data-state="' + esc(t.state) + '">' + esc(STATE_LABEL[t.state] || t.state) + '</span>' +
       '</div>' +
       '<div class="chips">' + chips.join('') + '</div>' +
-      (body ? '<div class="task-body">' + body + '</div>' : '') +
+      (body ? '<details class="task-details"><summary>Request and details</summary><div class="task-body">' + body + '</div></details>' : '') +
       '<div class="task-foot">' +
         '<span class="muted">' + meta.join(' · ') + '</span>' +
         '<div class="task-actions">' +
@@ -3094,7 +3100,6 @@
     var ap = $('#s-autopaste-label'); if (ap) ap.classList.toggle('hidden', !win);
     if (bridgeNetwork) {
       var rb = $('#btn-run'); if (rb) rb.classList.add('hidden');
-      var sb = $('#btn-schedule'); if (sb) sb.classList.add('hidden');
     }
     syncAgentCopy();
     renderSchedule();

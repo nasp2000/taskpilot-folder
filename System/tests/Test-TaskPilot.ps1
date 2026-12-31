@@ -131,6 +131,7 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok ($h.Contains('id="btn-schedule"') -and $h.Contains('>Settings</button>')) "settings button available independently of Copilot schedule card"
   Test-Ok ($h.Contains('lastBridgeHash') -and $h.Contains('baseHash: cur.data.hash') -and $h.Contains('location.reload()')) "stale post-update page cannot overwrite new source and update reloads"
   Test-Ok ($h.Contains('id="s-theme"') -and -not $h.Contains('id="btn-theme"') -and $h.Contains('#btn-schedule { margin-left: auto; }') -and $h.Contains('justify-content: flex-start;') -and $h.Contains('input[type="time"]::-webkit-calendar-picker-indicator')) "theme option is inside settings, header actions left with Settings right, dark clock icon white"
+  Test-Ok ($h.Contains('<details class="task-details">') -and $h.Contains('<summary>Request and details</summary>') -and -not $h.Contains("var sb = $('#btn-schedule'); if (sb) sb.classList.add('hidden');")) "tasks are collapsed by default and Settings stays visible on network page"
   Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
   Test-Ok ($h.Contains('TaskPilot-folder') -and $h.Contains('Work') -and $h.Contains('same structure')) "banner shows TaskPilot-folder and Work struct caption"
   $softFiles = @(Get-ChildItem -LiteralPath (Join-Path $Root "System/Software") -Force | Where-Object { $_.Name -ne 'README.md' })
