@@ -203,6 +203,7 @@
   .task-details > summary::before { content: "▸"; font-weight: 400; }
   .task-details[open] > summary::before { content: "▾"; }
   .task-details > summary:hover { color: var(--ink); }
+  .task-details:not([open]) > .task-body { display: none; }
   .task-body { margin-top: 10px; display: grid; gap: 10px; }
   .img-preview { display: flex; flex-wrap: wrap; gap: 8px; }
   .img-preview:empty { display: none; }
