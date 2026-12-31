@@ -86,6 +86,8 @@
   #btn-models:not(.hidden) + #btn-schedule { margin-left: 0; }
   .search-wrap { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .search-wrap input { width: min(280px, 48vw); padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+  .agent-search { flex: 1 1 200px; justify-content: flex-end; min-width: 180px; margin-left: 8px; }
+  .agent-search input { width: min(240px, 38vw); }
   .search-wrap input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(31, 95, 214, .16); }
   #history-dlg { width: min(920px, calc(100% - 32px)); max-height: min(90vh, 900px); }
   .hist-wrap { padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
@@ -560,6 +562,9 @@
       <span class="sched-label">Agents</span>
       <span class="sched-summary" id="agent-summary"></span>
       <span class="sched-detail" id="agent-detail"></span>
+      <div class="search-wrap agent-search" role="search">
+        <input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks" title="Search tasks by id, title, request, folder, agent or policy">
+      </div>
     </div>
     <div class="sched-side">
       <button type="button" class="btn sm primary" id="btn-agent-run" title="Run one TaskPilot runner pass now">Run agent now</button>
@@ -579,9 +584,6 @@
 
   <div id="warnings" class="warnings hidden" role="alert"></div>
 
-  <div class="search-wrap" role="search">
-    <input id="task-search" type="search" placeholder="Search tasks (id, title, request, folder, agent, policy…)" aria-label="Search tasks" title="Search tasks by id, title, request, folder, agent or policy">
-  </div>
   <section id="list" class="list" aria-live="polite"></section>
 
 </main>
@@ -3621,7 +3623,15 @@
         return '<button type="button" class="hist-row" data-hist-kind="' + esc(kind) + '" data-hist-path="' + esc(x.name) + '" data-hist-name="' + esc(x.name) + '" title="Download ' + esc(x.name) + '"><span class="hname">' + esc(x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + (x.size !== undefined ? ' · ' + fmtFileSize(x.size) : '') + '</span></button>';
       }).join('');
     };
-    body.innerHTML =
+    var h = data.health || {}; var hTasks = h.tasks ? Object.keys(h.tasks).map(function (k) { return k + ': ' + h.tasks[k]; }).join(' · ') : '—';
+    var hRunner = h.runner ? (h.runner.taskId || '—') + ' ' + (h.runner.state || '') : 'no run yet';
+    var hQuota = h.quota || 'FREE/no quota state';
+    var hHold = (h.cooldown || []).length ? (h.cooldown.length + ' active: ' + h.cooldown.map(function (x) { return x.scope + ' (' + x.reason + ')'; }).join(', ')) : 'none';
+    var healthHtml = '<div class="hist-card" style="grid-column:1/-1"><h3>Health</h3><div class="model-lines">' +
+      modelLine('tasks', hTasks) + modelLine('runner', hRunner + (h.paused ? ' · PAUSED' : '')) + modelLine('quota', hQuota) + modelLine('holds', hHold) +
+      modelLine('last update', h.update ? ((h.update.commit || '?') + ' · ' + (h.update.updatedAt || h.update.lastChecked || '')) : '—') +
+      '</div></div>';
+    body.innerHTML = healthHtml +
       '<div class="hist-card"><h3>Board snapshots</h3>' + rows(data.snapshots, 'snapshot', 'No snapshots yet.') + '</div>' +
       '<div class="hist-card"><h3>Handovers</h3>' + rows(data.handovers, 'handover', 'No handovers yet.') + '</div>' +
       '<div class="hist-card"><h3>Logs</h3>' + rows(data.logs, 'log', 'No logs yet.') + '</div>' +

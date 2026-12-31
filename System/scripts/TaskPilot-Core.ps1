@@ -741,6 +741,29 @@ function Get-TaskPilotHistory([string]$Root) {
       $res.logs += [ordered]@{ name = $rel; size = [int64]$f.Length; modified = $f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }
     }
   }
+  $health = [ordered]@{ tasks = @{}; runner = $null; paused = $false; quota = ""; cooldown = @(); update = $null }
+  try {
+    $b = Read-TaskPilotBoard $Root
+    $counts = @{}
+    foreach ($t in @(Get-TaskPilotTasks $b.Data)) { $st = [string](Get-TaskPilotProp $t 'state' 'unknown'); if (-not $counts.ContainsKey($st)) { $counts[$st] = 0 }; $counts[$st] = [int]$counts[$st] + 1 }
+    $health.tasks = $counts
+  } catch { }
+  $stateDir = Join-Path (Join-Path $Root "System") "state"
+  try { $rs = Join-Path $stateDir "runner-state.json"; if (Test-Path -LiteralPath $rs -PathType Leaf) { $health.runner = (Read-TaskPilotUtf8 $rs | ConvertFrom-Json) } } catch { }
+  $health.paused = Test-Path -LiteralPath (Join-Path $stateDir "runner-paused.txt") -PathType Leaf
+  $hdir = Join-Path $stateDir "hermes"
+  try { $qp = Join-Path $hdir "quota.state"; if (Test-Path -LiteralPath $qp -PathType Leaf) { $health.quota = (Read-TaskPilotUtf8 $qp).Trim() } } catch { }
+  try {
+    $cp = Join-Path $hdir "cooldown"; $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+    if (Test-Path -LiteralPath $cp -PathType Leaf) {
+      foreach ($l in [System.IO.File]::ReadAllLines($cp, [System.Text.Encoding]::UTF8)) {
+        $a = $l.Trim() -split '\s+', 3; if ($a.Count -lt 2) { continue }; $u = 0
+        if ([int64]::TryParse($a[1], [ref]$u) -and $u -gt $nowE) { $health.cooldown += [ordered]@{ scope = $a[0]; until = $u; reason = $(if ($a.Count -ge 3) { $a[2] } else { "cooldown" }) } }
+      }
+    }
+  } catch { }
+  try { $us = Join-Path $stateDir "update-state.json"; if (Test-Path -LiteralPath $us -PathType Leaf) { $health.update = (Read-TaskPilotUtf8 $us | ConvertFrom-Json) } } catch { }
+  $res.health = $health
   $archDir = Join-Path (Join-Path $Root "System") "Archive"
   foreach ($kind in @("sync-backups","update-backups")) {
     $bd = Join-Path $archDir $kind

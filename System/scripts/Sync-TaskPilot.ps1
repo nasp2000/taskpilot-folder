@@ -62,6 +62,7 @@ foreach ($f in @(Get-ChildItem -LiteralPath $SourceDir -Recurse -File -Force -Er
   $rel = $f.FullName.Substring($SourceDir.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
   if (-not (Test-SyncRel $rel)) { continue }
   if ($f.Name.EndsWith('.tmp') -or $f.Name.EndsWith('.bak')) { continue }
+  if ($rel -eq 'System/runner.json' -and (Test-Path -LiteralPath (Join-Path $TargetDir 'System/runner.json') -PathType Leaf)) { continue }
   if ($rel -ne 'System/index.html') { [void]$all.Add($rel) }
 }
 

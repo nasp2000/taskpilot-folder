@@ -273,7 +273,13 @@ function Invoke-RunnerTask($Task, $Agent) {
     }
   }
   $review = ConvertTo-TaskPilotBool (Get-TaskPilotProp $Task 'requiresReview' $false)
-  $newState = if ($res.Canceled) { 'REOPEN' } elseif ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } elseif ($rateLimited) { 'REOPEN' } else { 'BLOCKED' }
+  $retryLimit = 0; $retryMins = 15
+  try { $retryLimit = [int](Get-TaskPilotProp $script:RunnerPolicy 'failureRetryLimit' 0); $retryMins = [int](Get-TaskPilotProp $script:RunnerPolicy 'failureRetryMinutes' 15) } catch { }
+  if ($retryMins -lt 1) { $retryMins = 15 }
+  $failCount = [int](Get-TaskPilotProp $Task 'failures' 0) + 1
+  $willRetry = (-not $success -and -not $res.Canceled -and -not $rateLimited -and $retryLimit -gt 0 -and $failCount -le $retryLimit)
+  if ($willRetry -and -not $retryAfter) { $retryAfter = (Get-TaskPilotLisbonNow).AddMinutes($retryMins).ToString('yyyy-MM-dd HH:mm', $Inv) }
+  $newState = if ($res.Canceled) { 'REOPEN' } elseif ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } elseif ($rateLimited -or $willRetry) { 'REOPEN' } else { 'BLOCKED' }
   $missing = ''
   $lastMsg = ''
   if ($rateLimited) {
@@ -284,10 +290,10 @@ function Invoke-RunnerTask($Task, $Agent) {
   } elseif ($success) {
     $lastMsg = 'Agent ' + $agentName + ' finished' + $(if ($review) { ' (waiting review)' } else { '' }) + ' - log ' + $logRel
   } elseif ($res.TimedOut) {
-    $lastMsg = 'Agent ' + $agentName + ' timed out after ' + $timeoutSec + 's'
+    $lastMsg = 'Agent ' + $agentName + ' timed out after ' + $timeoutSec + 's' + $(if ($willRetry) { '; retry in ' + $retryMins + ' min (attempt ' + $failCount + '/' + $retryLimit + ')' } else { '' })
     $missing = $lastMsg + '; see ' + $logRel
   } else {
-    $lastMsg = 'Agent ' + $agentName + ' failed (exit ' + $res.ExitCode + ')'
+    $lastMsg = 'Agent ' + $agentName + ' failed (exit ' + $res.ExitCode + ')' + $(if ($willRetry) { '; retry in ' + $retryMins + ' min (attempt ' + $failCount + '/' + $retryLimit + ')' } else { '' })
     $missing = $lastMsg + '; see ' + $logRel
   }
   $outputVal = ''
@@ -314,6 +320,13 @@ function Invoke-RunnerTask($Task, $Agent) {
   }
   [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = $newState; success = $success; missing = $missing; message = $lastMsg; output = $outputVal; retryAfter = $retryAfter })
   [void](Sync-TaskPilotHandovers -Root $Root)
+  try {
+    $nd = Join-Path (Join-Path (Join-Path $Root "System") "state") "hermes"
+    if (-not (Test-Path -LiteralPath $nd -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $nd) }
+    $evt = if ($newState -eq "DONE") { "DONE" } elseif ($newState -eq "REVIEW") { "REVIEW" } elseif ($newState -eq "BLOCKED") { "BLOCKED" } else { "REOPEN" }
+    $nrec = ConvertTo-Json -InputObject ([ordered]@{ at = (Get-RunnerNowText); event = $evt; taskId = $id; title = [string](Get-TaskPilotProp $Task 'title' ''); agent = $agentId; state = $newState; message = $lastMsg; output = $outputVal }) -Compress
+    [System.IO.File]::AppendAllText((Join-Path $nd "notifications.jsonl"), ($nrec + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+  } catch { }
   Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | " + $newState + " | " + $lastMsg + " | " + $logRel)
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = $newState; exitCode = $res.ExitCode; timedOut = $res.TimedOut; log = $logRel })
   [Console]::Out.WriteLine("TaskPilot-Runner: " + $id + " -> " + $newState + " (" + $lastMsg + ")")
