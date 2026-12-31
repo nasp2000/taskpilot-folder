@@ -58,7 +58,8 @@
   }
   :focus-visible { outline: 2px solid #2c6be0; outline-offset: 2px; }
 
-  header.app { background: var(--header-bg); color: #fff; padding: 22px 0 18px; flex: 0 0 auto; }
+  header.app { background: transparent; color: #fff; padding: 22px 0 18px; flex: 0 0 auto; position: relative; isolation: isolate; }
+  header.app::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); width: min(1000px, 100% - 32px); background: var(--header-bg); }
   .head-top { text-align: left; display: flex; align-items: baseline; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
   .head-top h1 { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 750; letter-spacing: -.02em; }
   .head-title { text-align: center; }
@@ -284,7 +285,8 @@
     padding: 26px; text-align: center; color: var(--muted); font-size: 14px;
   }
 
-  .site-foot { margin-top: auto; background: var(--footer-bg); color: var(--footer-ink); padding: 10px 0 12px; flex: 0 0 auto; }
+  .site-foot { margin-top: auto; background: transparent; color: var(--footer-ink); padding: 10px 0 12px; flex: 0 0 auto; position: relative; isolation: isolate; }
+  .site-foot::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); width: min(1000px, 100% - 32px); background: var(--footer-bg); }
   .site-foot .foot-credit { margin: 0; text-align: center; font-size: 12px; line-height: 1.45; }
   .site-foot .foot-credit a { color: #fff; font-weight: 650; font-size: 12.5px; text-decoration: none; }
   .site-foot .foot-credit a:hover { text-decoration: underline; }
