@@ -732,6 +732,16 @@
       <input id="s-stale" type="number" min="1" max="1440" step="1" value="60" required>
       <span class="hint">Recovers stuck tasks. Transient failures retry twice (5, 15 min) then BLOCKED.</span>
     </div>
+    <div class="fld">
+      <label class="check-row" for="s-maint"><input id="s-maint" type="checkbox" checked> Weekly maintenance audit</label>
+      <div class="days-row" id="s-maint-days" aria-label="Maintenance days"></div>
+      <div class="fld">
+        <label for="s-maint-time">Audit time</label>
+        <input id="s-maint-time" type="time" value="08:00">
+      </div>
+      <span class="hint">Audit report: <code>System/audits/audit-YYYY-Www.md</code> · index: <code>System/audits/INDEX.md</code> · proposals: <code>System/audits/FOLLOW-UP.md</code>. Also rotates old logs/snapshots; proposes only.</span>
+    </div>
+    </div>
     </div>
     <div class="sched-col">
     <div class="fld">
@@ -765,16 +775,6 @@
       <div class="warnings hidden" id="update-warning" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-warn"></use></svg><div><strong>Local changes you made to TaskPilot are lost on update.</strong> Source files (scripts, docs, UI) are overwritten; tasks/settings, Work/Done, state, tools and skills are preserved. Backups go to <code>System/Archive/update-backups/</code>.</div></div>
       <span class="hint" id="update-status">Auto-update: daily 04:30 (with watcher schedule).</span>
       <span class="hint">Uncheck to disable auto-update and every update (the Update button is disabled). When checked, a notification warns that local changes to TaskPilot are lost. Downloads source changes from <code>github.com/nasp2000/taskpilot-folder</code>; needs the TaskPilot launcher or web page.</span>
-    </div>
-    <div class="fld">
-      <label class="check-row" for="s-maint"><input id="s-maint" type="checkbox" checked> Weekly maintenance audit</label>
-      <div class="days-row" id="s-maint-days" aria-label="Maintenance days"></div>
-      <div class="fld">
-        <label for="s-maint-time">Audit time</label>
-        <input id="s-maint-time" type="time" value="08:00">
-      </div>
-      <span class="hint">Audit report: <code>System/audits/audit-YYYY-Www.md</code> · index: <code>System/audits/INDEX.md</code> · proposals: <code>System/audits/FOLLOW-UP.md</code>. Also rotates old logs/snapshots; proposes only.</span>
-    </div>
     </div>
     <p class="sched-help">Local time, start inclusive, end exclusive. End before start crosses midnight. Read by TaskPilot.</p>
     <div class="dlg-foot">
