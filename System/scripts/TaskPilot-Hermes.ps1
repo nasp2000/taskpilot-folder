@@ -290,7 +290,9 @@ try {
       $errLog = Join-Path $logDir ($TaskId + "-" + $stamp + ".err.log")
       $argList = @("-NoProfile", "-File", $runner, "-Root", $Root, "-TaskId", $TaskId, "-Worker")
       $argLine = (@($argList | ForEach-Object { ConvertTo-TaskPilotArgString ([string]$_) }) -join " ")
-      $proc = Start-Process -FilePath $ps -ArgumentList $argLine -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+      $spArgs = @{ FilePath = $ps; ArgumentList = $argLine; WorkingDirectory = $Root; RedirectStandardOutput = $outLog; RedirectStandardError = $errLog; PassThru = $true }
+      if ($PSVersionTable.PSVersion.Major -lt 6 -or $IsWindows) { $spArgs['WindowStyle'] = 'Hidden' }
+      $proc = Start-Process @spArgs
       $rec = [ordered]@{ taskId = $TaskId; pid = $proc.Id; startedAt = (Get-Date).ToString("o", $Inv); model = $sel.Model; log = ($outLog.Substring($Root.Length).TrimStart([char[]]@('\','/')).Replace('\','/')); errLog = ($errLog.Substring($Root.Length).TrimStart([char[]]@('\','/')).Replace('\','/')) }
       [System.IO.File]::WriteAllText((Join-Path $runsDir ($TaskId + ".json")), (ConvertTo-Json -InputObject $rec -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
       Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; taskId = $TaskId; pid = $proc.Id; model = $sel.Model; log = $rec.log }) -Compress)
