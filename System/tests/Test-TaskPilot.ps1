@@ -768,7 +768,7 @@ Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   $qj = $q.StdOut | ConvertFrom-Json
   Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode-go/go-one") "qget switches to Go after free limit"
   $el = (Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "eligible")).StdOut | ConvertFrom-Json
-  Test-Ok (@($el).Count -ge 1) "eligible lists runnable task"
+  Test-Ok (@($el.tasks).Count -ge 1) "eligible lists runnable task"
   $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "gate", "-GateAction", "acquire", "-Lane", "build", "-Id", "T1", "-ProcessId", [string]$PID)
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "ACQUIRED build T1") "gate acquires build lane"
   $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "gate", "-GateAction", "acquire", "-Lane", "pipe", "-Id", "T2", "-ProcessId", [string]$PID)

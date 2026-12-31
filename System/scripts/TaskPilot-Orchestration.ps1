@@ -224,7 +224,7 @@ try {
       }
       $sorted = @($list | Sort-Object Rank, @{ Expression = { [int](([string]$_.Id -replace '[^0-9]','')) } })
       $out = @(); foreach ($x in $sorted) { $out += $x.Task }
-      Write-Output (ConvertTo-Json -InputObject @($out) -Depth 8)
+      Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; tasks = @($out) }) -Depth 10)
       exit 0
     }
     "qget" {
