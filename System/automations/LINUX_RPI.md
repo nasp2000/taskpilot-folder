@@ -9,7 +9,7 @@ bash TaskPilot-Linux.sh -NoBrowser             # headless/RPi
 ```
 Bridge API same as Windows (`/api/ping`, `/api/save`, `/api/status`, `/api/schedule`, `/api/run`). **Copilot settings → Change → Save settings** calls installer (writes cron entries). `Run now` headless (watcher `-NoOpen`).
 
-**Web page + boot:** **Start the web page at boot (accessible on the local network)** adds `TaskPilot-Web.ps1` as systemd user service (`taskpilot-web.service`, `Restart=always`, `WantedBy=default.target`) serving `http://<pi-ip>:8098/` (edits saved to `System/index.html`, snapshot+conflict check). **HTTP Basic auth mandatory**: user+password in settings or `-WebUser <u> -WebPass <p>`; not started without; only **SHA-256 hash** in `~/.config/taskpilot-web.env` (mode 600). CLI: `pwsh -NoProfile -File System/scripts/Install-TaskPilotScheduler.ps1 -Root "$PWD" -WebOnly -Web -WebUser admin -WebPass "change-me"`; remove `-NoWeb`; status `WebInstalled=`/`WebPort=`. See `WEB_SERVER.md`.
+**Web page + boot:** **Start the web page at boot (accessible on the local network)** adds `TaskPilot-Web.ps1` as systemd user service (`taskpilot-web.service`, `Restart=always`, `WantedBy=default.target`) serving `http://<pi-ip>:8098/` (edits saved to `System/index.html`, snapshot+conflict check). **First-use user/password**: leave both empty for open local access until they are set in Settings (or `-WebUser <u> -WebPass <p>`); only **SHA-256 hash** in `~/.config/taskpilot-web.env` (mode 600) once set. CLI: `pwsh -NoProfile -File System/scripts/Install-TaskPilotScheduler.ps1 -Root "$PWD" -WebOnly -Web -WebUser admin -WebPass "change-me"`; remove `-NoWeb`; status `WebInstalled=`/`WebPort=`. See `WEB_SERVER.md`.
 
 **Schedule (30 min default):**
 ```bash

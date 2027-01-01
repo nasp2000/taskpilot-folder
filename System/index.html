@@ -847,11 +847,11 @@
       <label class="check-row" for="s-scheduler"><input id="s-scheduler" type="checkbox" checked> Set up the automatic schedule from this page (no admin)</label>
       <label class="check-row" id="s-web-label" for="s-web"><input id="s-web" type="checkbox"> Start the web page at boot (accessible on the local network)</label>
       <div id="s-web-auth" class="sched-grid">
-        <label for="s-web-user">Web page user <span class="hint">(required when the web page is enabled)</span></label>
-        <input id="s-web-user" type="text" autocomplete="username" maxlength="120" placeholder="username">
+        <label for="s-web-user">Web page user <span class="hint">(leave empty until first use)</span></label>
+        <input id="s-web-user" type="text" autocomplete="username" maxlength="120" placeholder="set on first use">
         <label for="s-web-pass">Web page password</label>
-        <input id="s-web-pass" type="password" autocomplete="new-password" maxlength="200" placeholder="set a password">
-        <span class="hint">The password is not stored; only a SHA-256 hash is kept and used for HTTP Basic authentication.</span>
+        <input id="s-web-pass" type="password" autocomplete="new-password" maxlength="200" placeholder="set on first use">
+        <span class="hint">Leave both empty for open local access; set both on first use to require HTTP Basic login. Only a SHA-256 hash is stored.</span>
       </div>
       <label class="check-row" for="s-agents"><input id="s-agents" type="checkbox"> Enable execution agent selection <span class="hint">(optional)</span></label>
       <div id="s-agent-opts" class="sched-grid hidden">
@@ -2724,7 +2724,7 @@
     $('#s-web').checked = auSet.web === true;
     $('#s-web-user').value = auSet.webUser || '';
     $('#s-web-pass').value = '';
-    $('#s-web-pass').placeholder = (auSet.webPassHash ? 'leave blank to keep current password' : 'set a password');
+    $('#s-web-pass').placeholder = (auSet.webPassHash ? 'leave blank to keep current password' : 'set on first use');
     syncWebAuthUI();
     $('#s-awake').checked = auSet.keepAwake !== false;
     $('#s-autopaste').checked = auSet.autoPaste !== false;
@@ -2792,10 +2792,15 @@
     var webPassVal = $('#s-web-pass').value;
     var webHashVal = prevAu.webPassHash || '';
     if (webWanted) {
-      if (!webUserVal) { toast('Web page user is required.'); return; }
       if (/["\\]/.test(webUserVal)) { toast('Web page user must not contain quotes or backslashes.'); return; }
-      if (webPassVal) webHashVal = sha256Hex(webUserVal + ':' + webPassVal);
-      else if (!webHashVal || prevAu.webUser !== webUserVal) { toast('Web page password is required.'); return; }
+      if (webPassVal) {
+        if (!webUserVal) { toast('Web page user is required when setting a password.'); return; }
+        webHashVal = sha256Hex(webUserVal + ':' + webPassVal);
+      } else if (!webUserVal) {
+        webHashVal = '';
+      } else if (!webHashVal || prevAu.webUser !== webUserVal) {
+        toast('Web page password is required when a user is set.'); return;
+      }
     }
     DATA.settings = normalizeSettings({
       schedule: { mode: mode, start: start, end: end },
@@ -2826,8 +2831,14 @@
     renderAll();
     if (bridgeMode) {
       var saved = await saveViaBridge();
-      if (saved) await applyAutomation(true);
-      refreshUpdateStatus();
+      var authJustSet = !prevAu.webPassHash && !!(DATA.settings.automation && DATA.settings.automation.webPassHash) && webWanted;
+      if (saved) await applyAutomation(!authJustSet);
+      if (saved && authJustSet) {
+        toast('Web login enabled. Reloading to sign in...');
+        setTimeout(function () { location.reload(); }, 2000);
+      } else {
+        refreshUpdateStatus();
+      }
     } else {
       toast('Settings saved. Remember to save System/index.html.');
       renderUpdateUI();
@@ -3479,7 +3490,6 @@
     var awakeOk = winHost ? (wantAwake ? awakeOn : !awakeOn) : true;
     var webOk = wantWeb ? webOn : !webOn;
     if (schedOk && updatesOk && awakeOk && webOk) return false;
-    if (wantWeb && (!au.webUser || !au.webPassHash)) return false;
     return await applyAutomation(false);
   }
   async function saveViaBridge(seq) {
@@ -3790,6 +3800,10 @@
       loadGoUsage();
       if (bridgeNetwork) {
         applyHostUI();
+        if (DATA.settings.automation && DATA.settings.automation.web === true && !DATA.settings.automation.webPassHash) {
+          var setupBtn = $('#btn-schedule');
+          if (setupBtn) setupBtn.click();
+        }
       } else {
         await refreshBridgeStatus();
         await ensureAutomationApplied();

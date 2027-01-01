@@ -375,8 +375,10 @@ function Test-WebInstalled {
 function Get-WebTaskXml([string]$AuthUser, [string]$AuthHash) {
   $user = [System.Security.SecurityElement]::Escape((Get-CurrentUser))
   $rootX = [System.Security.SecurityElement]::Escape($Root)
-  $desc = "TaskPilot web page: serves System/index.html on the local network with Basic authentication (port $WebPort, no admin)."
-  $argsText = '//Nologo "' + $runnerVbs + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $webScript + '" -Root "' + $Root + '" -Port ' + $WebPort + ' -WebUser "' + $AuthUser + '" -WebPassHash "' + $AuthHash + '"'
+  $desc = "TaskPilot web page: serves System/index.html on the local network with Basic authentication when configured (port $WebPort, no admin)."
+  $authArgs = ''
+  if (-not [string]::IsNullOrWhiteSpace($AuthHash)) { $authArgs = ' -WebUser "' + $AuthUser + '" -WebPassHash "' + $AuthHash + '"' }
+  $argsText = '//Nologo "' + $runnerVbs + '" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $webScript + '" -Root "' + $Root + '" -Port ' + $WebPort + $authArgs
   $argsX = [System.Security.SecurityElement]::Escape($argsText)
   return @"
 <?xml version="1.0" encoding="UTF-16"?>
@@ -428,11 +430,14 @@ function Get-WebAuthHash {
   if ($u -match '[\r\n"\\]') { throw 'web user must not contain newlines, quotes or backslashes' }
   if ($p -match '[\r\n]') { throw 'web password must not contain newlines' }
   if ([string]::IsNullOrWhiteSpace($h)) {
-    if ([string]::IsNullOrWhiteSpace($u) -or [string]::IsNullOrWhiteSpace($p)) { return $null }
+    if ([string]::IsNullOrWhiteSpace($u) -and [string]::IsNullOrWhiteSpace($p)) { return $null }
+    if ([string]::IsNullOrWhiteSpace($u) -or [string]::IsNullOrWhiteSpace($p)) { throw 'web user and password must be set together, or leave both empty for open access' }
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { $h = ([BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($u + ':' + $p))).Replace('-', '').ToLowerInvariant()) } finally { $sha.Dispose() }
+  } elseif ([string]::IsNullOrWhiteSpace($u)) {
+    throw 'web user is required when a password hash is set'
   }
-  if ([string]::IsNullOrWhiteSpace($u) -or $h -notmatch '^[0-9a-fA-F]{64}$') { return $null }
+  if ($h -notmatch '^[0-9a-fA-F]{64}$') { throw 'invalid web password hash (expected SHA-256 hex)' }
   return @{ User = $u; Hash = $h.ToLowerInvariant() }
 }
 function Quote-EnvFileValue([string]$Value) {
@@ -446,10 +451,11 @@ function Get-WebEnvPath {
 }
 function Install-WebBoot {
   $auth = Get-WebAuthHash
-  if ($null -eq $auth) { throw 'web server requires a username and password (-WebUser and -WebPass, or -WebUser and -WebPassHash; or fill them in Copilot settings)' }
+  $authUser = ""; $authHash = ""
+  if ($null -ne $auth) { $authUser = [string]$auth.User; $authHash = [string]$auth.Hash }
   if ($onWindows) {
     if (-not (Test-Path -LiteralPath $webScript -PathType Leaf)) { throw "TaskPilot-Web.ps1 missing: $webScript" }
-    $xml = Get-WebTaskXml $auth.User $auth.Hash
+    $xml = Get-WebTaskXml $authUser $authHash
     $tmp = Join-Path $env:TEMP ("taskpilot-web-" + [Guid]::NewGuid().ToString("N") + ".xml")
     [System.IO.File]::WriteAllText($tmp, $xml, [System.Text.Encoding]::Unicode)
     try {
@@ -476,12 +482,13 @@ function Install-WebBoot {
   if (-not (Test-Path -LiteralPath $unitDir)) { [void](New-Item -ItemType Directory -Force -Path $unitDir) }
   $exec = (Quote-SystemdArg $pwshPath) + ' -NoProfile -File ' + (Quote-SystemdArg $webScript) + ' -Root ' + (Quote-SystemdArg $Root) + ' -Port ' + $WebPort
   $envPath = Get-WebEnvPath
-  $envText = 'TASKPILOT_WEB_USER=' + (Quote-EnvFileValue $auth.User) + "`n" + 'TASKPILOT_WEB_PASS_HASH=' + (Quote-EnvFileValue $auth.Hash) + "`n"
+  $envText = "# TaskPilot web: open access until user and password are set`n"
+  if ($null -ne $auth) { $envText = 'TASKPILOT_WEB_USER=' + (Quote-EnvFileValue $auth.User) + "`n" + 'TASKPILOT_WEB_PASS_HASH=' + (Quote-EnvFileValue $auth.Hash) + "`n" }
   [System.IO.File]::WriteAllText($envPath, $envText, (New-Object System.Text.UTF8Encoding($false)))
   try { & chmod 600 $envPath 2>$null } catch { }
   $unit = @"
 [Unit]
-Description=TaskPilot web page (System/index.html on the local network, Basic auth)
+Description=TaskPilot web page (System/index.html on the local network; Basic auth when configured)
 After=network-online.target
 Wants=network-online.target
 

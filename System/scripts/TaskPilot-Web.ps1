@@ -1,7 +1,8 @@
 # TaskPilot network web server (native PowerShell 5.1 / 7, no dependencies).
 # Serves System/index.html on 0.0.0.0 (default port 8098) and saves edits back to System/index.html
 # with snapshots + conflict detection (same contract as the local bridge, no scheduler/run endpoints).
-# Optional HTTP Basic auth: set TASKPILOT_WEB_USER and TASKPILOT_WEB_PASS in the service/process environment.
+# HTTP Basic auth is enabled only when both TASKPILOT_WEB_USER and a password/hash are configured.
+# With no credentials the page is open on the local network so the user can set them on first use.
 param(
   [string]$Root = "",
   [int]$Port = 8098,
@@ -31,15 +32,23 @@ function Get-Sha256Hex([string]$Text) {
     return ([BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant())
   } finally { $sha.Dispose() }
 }
+if (-not [string]::IsNullOrWhiteSpace($WebPassHash) -and [string]::IsNullOrWhiteSpace($WebUser)) {
+  [Console]::Error.WriteLine("TaskPilot-Web: web user is required when a password hash is set"); exit 1
+}
 if ([string]::IsNullOrWhiteSpace($WebPassHash) -and -not [string]::IsNullOrWhiteSpace($WebPass) -and -not [string]::IsNullOrWhiteSpace($WebUser)) {
   $WebPassHash = Get-Sha256Hex ($WebUser + ":" + $WebPass)
 }
-if ([string]::IsNullOrWhiteSpace($WebUser) -or [string]::IsNullOrWhiteSpace($WebPassHash)) {
-  [Console]::Error.WriteLine("TaskPilot-Web: authentication is required: set TASKPILOT_WEB_USER and TASKPILOT_WEB_PASS (or -WebUser and -WebPass) before starting the web server.")
-  exit 1
+$authEnabled = $false
+$expectedHash = ""
+if (-not [string]::IsNullOrWhiteSpace($WebUser) -or -not [string]::IsNullOrWhiteSpace($WebPassHash)) {
+  if ([string]::IsNullOrWhiteSpace($WebUser) -or [string]::IsNullOrWhiteSpace($WebPassHash)) {
+    [Console]::Error.WriteLine("TaskPilot-Web: set both web user and password, or leave both empty for open access")
+    exit 1
+  }
+  $expectedHash = $WebPassHash.Trim().ToLowerInvariant()
+  if ($expectedHash -notmatch '^[0-9a-f]{64}$') { [Console]::Error.WriteLine("TaskPilot-Web: invalid password hash (expected SHA-256 hex)"); exit 1 }
+  $authEnabled = $true
 }
-$expectedHash = $WebPassHash.Trim().ToLowerInvariant()
-if ($expectedHash -notmatch '^[0-9a-f]{64}$') { [Console]::Error.WriteLine("TaskPilot-Web: invalid password hash (expected SHA-256 hex)"); exit 1 }
 
 function Read-Utf8([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) { return "" }
@@ -149,7 +158,7 @@ function Handle-WebRequest($Stream, $Req) {
   $path = $Req.Path
   $headers = $Req.Headers
   if ($Req.Oversize) { Send-WebJson $Stream 413 @{ ok = $false; error = "request too large" }; return }
-  if (-not (Test-WebAuth $Req)) {
+  if ($authEnabled -and -not (Test-WebAuth $Req)) {
     Send-WebJson $Stream 401 @{ ok = $false; error = "authentication required" } 'WWW-Authenticate: Basic realm="TaskPilot"'
     return
   }
@@ -177,7 +186,7 @@ function Handle-WebRequest($Stream, $Req) {
   if ($token -ne "1") { Send-WebJson $Stream 403 @{ ok = $false; error = "missing X-TaskPilot header" }; return }
 
   if ($path -eq "/api/ping") {
-    Send-WebJson $Stream 200 @{ ok = $true; bridge = "TaskPilot-Web"; network = $true; port = $Port; windows = $onWindows; auth = $true }
+    Send-WebJson $Stream 200 @{ ok = $true; bridge = "TaskPilot-Web"; network = $true; port = $Port; windows = $onWindows; auth = $authEnabled }
     return
   }
   if ($path -eq "/api/agent-status") {

@@ -602,7 +602,7 @@ function Handle-Request($Stream, $Req) {
     $raw = @()
     if ($wantScheduler) {
       $a = @{ Root = $Root; EveryMinutes = $every }
-      if ($wantWeb) { $a["Web"] = $true; if ($webUser) { $a["WebUser"] = $webUser }; if ($webPass) { $a["WebPass"] = $webPass }; if ($webPassHash) { $a["WebPassHash"] = $webPassHash } }
+      if ($wantWeb) { $a["Web"] = $true; $a["WebUser"] = $webUser; $a["WebPass"] = $webPass; $a["WebPassHash"] = $webPassHash }
       if (-not $wantUpdates) { $a["NoSelfUpdate"] = $true }
       if ($SchedulerDryRun) { $a["DryRun"] = $true }
       $raw += Invoke-Installer $a
@@ -616,10 +616,7 @@ function Handle-Request($Stream, $Req) {
       if ($SchedulerDryRun) { $a["DryRun"] = $true }
       $raw += Invoke-Installer $a
       if ($wantWeb) {
-        $a = @{ Root = $Root; Web = $true; WebOnly = $true }
-        if ($webUser) { $a["WebUser"] = $webUser }
-        if ($webPass) { $a["WebPass"] = $webPass }
-        if ($webPassHash) { $a["WebPassHash"] = $webPassHash }
+        $a = @{ Root = $Root; Web = $true; WebOnly = $true; WebUser = $webUser; WebPass = $webPass; WebPassHash = $webPassHash }
         if ($SchedulerDryRun) { $a["DryRun"] = $true }
         $raw += Invoke-Installer $a
       } else {

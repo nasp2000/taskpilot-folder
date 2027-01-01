@@ -540,6 +540,16 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   Remove-Item Env:TASKPILOT_WEB_PASS -ErrorAction SilentlyContinue
   $logTxt = if (Test-Path -LiteralPath (Join-Path $r "System/logs/web.log")) { Get-Content -Raw -LiteralPath (Join-Path $r "System/logs/web.log") } else { "" }
   Test-Ok (-not $logTxt.Contains("testpass")) "web log does not contain plaintext password"
+  $port2 = $port + 1
+  $web2 = Start-TestProcess (Join-Path $r "System/scripts/TaskPilot-Web.ps1") @("-Root", $r, "-Port", [string]$port2, "-BindAddress", "127.0.0.1") $r
+  try {
+    $base2 = "http://127.0.0.1:" + $port2
+    Test-Ok (Wait-Http ($base2 + "/healthz") @{} 40) "web server starts without credentials"
+    $r1 = Invoke-Http "GET" ($base2 + "/")
+    Test-Ok ($r1.Status -eq 200 -and $r1.Text.Contains("taskpilot-tasks")) "open web serves board before first-use credentials"
+    $r1 = Invoke-Http "GET" ($base2 + "/api/ping") @{ "X-TaskPilot" = "1" }
+    Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).auth -eq $false) "open web reports auth disabled"
+  } finally { Stop-TestProcess $web2 }
 }
 
 Test-Run "Bridge endpoints and background agent run" {
@@ -602,6 +612,7 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).paused -eq $true) "agent-status reports paused flag"
   $r1 = Invoke-Http "POST" ($base + "/api/agent-pause") $ax '{"paused":false}'
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).paused -eq $false) "bridge agent-pause resumes"
+  Start-Sleep -Milliseconds 1500
   [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Cancel task","folder":"Excel","request":"x","agent":"opencode","model":"slow-model"}'))
   [void](Invoke-Http "POST" ($base + "/api/agent-run") $ax '{"taskId":"T3"}')
   $started = $false
@@ -668,6 +679,11 @@ Test-Run "Scheduler dry-run and Linux cron fake sandbox" {
       Test-Ok ($res.StdOut -match "RunnerInstalled=true") "status reports runner service installed"
       $res = Invoke-TestScript $inst @("-Root", $r, "-NoRunner")
       Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "RunnerRemoved=true" -and -not (Test-Path -LiteralPath $unitPath)) "NoRunner removes runner service unit"
+      foreach ($k in @("TASKPILOT_WEB_USER", "TASKPILOT_WEB_PASS", "TASKPILOT_WEB_PASS_HASH")) { Remove-Item -Path ("Env:" + $k) -ErrorAction SilentlyContinue }
+      $res = Invoke-TestScript $inst @("-Root", $r, "-Web", "-WebOnly")
+      $webEnvPath = Join-Path $xdgTmp "taskpilot-web.env"
+      $webEnv = if (Test-Path -LiteralPath $webEnvPath) { Get-Content -Raw -LiteralPath $webEnvPath } else { "" }
+      Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "WebInstalled=true" -and $webEnv -notmatch "TASKPILOT_WEB_PASS_HASH") "Linux installer allows open web until first-use credentials"
       $res = Invoke-TestScript $inst @("-Root", $r, "-Remove")
       $cron = ""
       if (Test-Path -LiteralPath $cronStore) { $cron = [System.IO.File]::ReadAllText($cronStore) }

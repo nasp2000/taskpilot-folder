@@ -15,7 +15,7 @@ Windows session, **PowerShell 5.1**, no admin/service/cloud flow.
 
 ## Quick start
 1. Double-click `System\scripts\TaskPilot.vbs` → bridge starts; opens `http://127.0.0.1:47800/` (Edge/Chrome).
-2. **Copilot settings → Change** (default on): **Set up the schedule from this page (no admin)** installs/updates `TaskPilot-Watch` at **Check for work every** (Task Scheduler/cron); **Start the web page at boot (accessible on the local network)** installs `TaskPilot-Web` (mandatory HTTP Basic auth, SHA-256 hash only; `WEB_SERVER.md`); **Open Copilot and paste/send the prompt automatically** (`settings.automation.autoPaste`).
+2. **Copilot settings → Change** (default on): **Set up the schedule from this page (no admin)** installs/updates `TaskPilot-Watch` at **Check for work every** (Task Scheduler/cron); **Start the web page at boot (accessible on the local network)** installs `TaskPilot-Web` (user/password set on first use, then HTTP Basic auth with SHA-256 hash only; `WEB_SERVER.md`); **Open Copilot and paste/send the prompt automatically** (`settings.automation.autoPaste`).
 3. **Save settings**: saves `System/index.html` via bridge, calls installer (create/update tasks or remove unchecked); interval/check immediate; status tasks+last trigger.
 4. Auto-save: edits write `System/index.html` after ~0.6 s, pre-copy `System/Archive/index-snapshots/`; blocks *file changed — click Reload* if external writer; single-tab lock.
 5. **Run now**: saves edits, runs `TaskPilot-Watch.ps1 -Once -RunNow` hidden via bridge; bypasses 30-min wait, **closed schedule**, **15-min settle**, duplicate **cooldown**. Toast `triggered via copilot-auto-paste`/`no pending work`/locked/error; `-RunNow` in prompt; `watch.log` trigger. Needs `TaskPilot-Windows.vbs`.
