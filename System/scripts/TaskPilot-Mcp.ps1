@@ -175,6 +175,29 @@ $script:MutatorUpdate = {
   Set-TaskPilotProp $task 'updatedAt' (Get-TaskPilotNowText)
   return $task
 }
+$script:MutatorDispatch = {
+  param($data, $ctx)
+  $task = Get-TaskPilotTaskOrThrow $data (Get-TaskPilotArgString $ctx 'id')
+  $state = [string](Get-TaskPilotProp $task 'state' '')
+  if (@('NEW','REOPEN') -notcontains $state) { throw ('task ' + [string]$task.id + ' can only be dispatched from NEW or REOPEN (state=' + $state + ')') }
+  $agentId = [string](Get-TaskPilotArgString $ctx 'agent')
+  if ([string]::IsNullOrWhiteSpace($agentId)) { throw 'agent is required' }
+  $ag = Get-TaskPilotAgent $Root $agentId
+  if ($null -eq $ag) { throw ('agent not found: ' + $agentId) }
+  if (-not (Test-TaskPilotAgentOnHost $ag)) { throw ('agent not available on this host: ' + $agentId) }
+  $model = ''
+  if ($ctx.ContainsKey('model') -and $null -ne $ctx['model']) { $model = ([string]$ctx['model']).Trim() }
+  $canonicalAgent = [string](Get-TaskPilotProp $ag 'id' $agentId)
+  $now = Get-TaskPilotNowText
+  Set-TaskPilotProp $task 'agent' $canonicalAgent
+  Set-TaskPilotProp $task 'model' $model
+  Set-TaskPilotProp $task 'session' ''
+  $line = $now + ' — Dispatched to ' + $canonicalAgent + $(if ($model) { ' (' + $model + ')' } else { '' })
+  $prev = [string](Get-TaskPilotProp $task 'lastProgress' '')
+  if ($prev.Trim()) { Set-TaskPilotProp $task 'lastProgress' ($prev.TrimEnd() + "`n" + $line) } else { Set-TaskPilotProp $task 'lastProgress' $line }
+  Set-TaskPilotProp $task 'updatedAt' $now
+  return $task
+}
 $script:MutatorComplete = {
   param($data, $ctx)
   $task = Get-TaskPilotTaskOrThrow $data (Get-TaskPilotArgString $ctx 'id')
@@ -289,6 +312,7 @@ function Invoke-TaskPilotTool([string]$Name, [hashtable]$ArgsMap) {
     'taskpilot_add' { return (Invoke-TaskPilotMutate $Root $script:MutatorAdd $ArgsMap) }
     'taskpilot_claim' { return (Invoke-TaskPilotMutate $Root $script:MutatorClaim $ArgsMap) }
     'taskpilot_update' { return (Invoke-TaskPilotMutate $Root $script:MutatorUpdate $ArgsMap) }
+    'taskpilot_dispatch' { return (Invoke-TaskPilotMutate $Root $script:MutatorDispatch $ArgsMap) }
     'taskpilot_complete' { return (Invoke-TaskPilotMutate $Root $script:MutatorComplete $ArgsMap) }
     'taskpilot_block' { return (Invoke-TaskPilotMutate $Root $script:MutatorBlock $ArgsMap) }
     'taskpilot_approve' { return (Invoke-TaskPilotMutate $Root $script:MutatorApprove $ArgsMap) }
@@ -380,6 +404,19 @@ function Get-TaskPilotToolDefinitions {
           archivedAt = [ordered]@{ type = 'string' }
         }
         required = @('id')
+      }
+    }
+    [ordered]@{
+      name = 'taskpilot_dispatch'
+      description = 'Supervisor/orchestrator only: assign a queued NEW/REOPEN task to an available specialized agent (optionally with a model). Clears any previous session; records the dispatch in lastProgress.'
+      inputSchema = [ordered]@{
+        type = 'object'
+        properties = [ordered]@{
+          id = [ordered]@{ type = 'string' }
+          agent = [ordered]@{ type = 'string'; description = 'Available agent id from System/agents.json (e.g. opencode).' }
+          model = [ordered]@{ type = 'string'; description = 'Optional model override for the assigned agent.' }
+        }
+        required = @('id','agent')
       }
     }
     [ordered]@{
@@ -558,7 +595,7 @@ if ($Mcp -or $Command -ieq 'mcp') {
 
 $cmd = $Command.Trim().ToLowerInvariant()
 if (-not $cmd) {
-  [Console]::Error.WriteLine('ERROR: -Command is required (list|get|add|claim|update|complete|block|approve|reject) or use -Mcp')
+  [Console]::Error.WriteLine('ERROR: -Command is required (list|get|add|claim|update|dispatch|complete|block|approve|reject) or use -Mcp')
   exit 2
 }
 try {
@@ -570,6 +607,7 @@ try {
     'add' { $result = Invoke-TaskPilotMutate $Root $script:MutatorAdd $argsMap }
     'claim' { $result = Invoke-TaskPilotMutate $Root $script:MutatorClaim $argsMap }
     'update' { $result = Invoke-TaskPilotMutate $Root $script:MutatorUpdate $argsMap }
+    'dispatch' { $result = Invoke-TaskPilotMutate $Root $script:MutatorDispatch $argsMap }
     'complete' { $result = Invoke-TaskPilotMutate $Root $script:MutatorComplete $argsMap }
     'block' { $result = Invoke-TaskPilotMutate $Root $script:MutatorBlock $argsMap }
     'approve' { $result = Invoke-TaskPilotMutate $Root $script:MutatorApprove $argsMap }

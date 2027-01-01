@@ -194,6 +194,13 @@ Test-Run "CLI board, review gate, handover and agents/model" {
   Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).count -eq 1) "CLI list filter done"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Normal","folder":"Excel","request":"x"}')
   Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).task.agent -eq "copilot") "default agent is copilot"
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "dispatch", "-Id", "T2", "-Json", '{"agent":"missing-agent"}')
+  Test-Ok ($res.ExitCode -ne 0 -and ($res.StdErr + $res.StdOut) -match "agent not found") "dispatch rejects unknown agent"
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "dispatch", "-Id", "T2", "-Json", '{"agent":"opencode","model":"provider/model-a"}')
+  Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).task.agent -eq "opencode" -and ($res.StdOut | ConvertFrom-Json).task.model -eq "provider/model-a") "supervisor dispatch assigns available agent and model"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "claim", "-Id", "T2"))
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "dispatch", "-Id", "T2", "-Json", '{"agent":"opencode"}')
+  Test-Ok ($res.ExitCode -ne 0 -and ($res.StdErr + $res.StdOut) -match "NEW or REOPEN") "dispatch rejects an already claimed task"
 }
 
 Test-Run "MCP stdio protocol" {
@@ -223,7 +230,7 @@ Test-Run "MCP stdio protocol" {
   if ($replies.Count -eq 4) { try { $initOk = ([string]$replies[0].result.serverInfo.name -eq "TaskPilot") } catch { $initOk = $false } }
   if (-not $initOk) { Write-Host ("  MCP debug count=" + $replies.Count + " first=" + (($replies[0] | ConvertTo-Json -Compress -Depth 8))) }
   Test-Ok $initOk "MCP initialize ignores notification and responds"
-  Test-Ok (@($replies[1].result.tools).Count -eq 16) "MCP tools/list exposes 16 tools"
+  Test-Ok (@($replies[1].result.tools).Count -eq 17) "MCP tools/list exposes 17 tools"
   $listObj = ($replies[2].result.content[0].text | ConvertFrom-Json)
   Test-Ok ($replies[2].result.isError -eq $false -and $listObj.count -ge 1) "MCP tools/call taskpilot_list returns tasks"
   Test-Ok ($replies[3].error.code -eq -32601) "MCP unknown method error -32601"

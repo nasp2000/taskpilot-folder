@@ -15,5 +15,5 @@ Wrappers: `System/scripts/TaskPilot-Mcp.cmd` (Windows) and `System/scripts/TaskP
 Windows uses `powershell.exe` with `-ExecutionPolicy Bypass` and `C:\\path\\...` (run `-Config` to get exact paths). OpenCode config uses `-ConfigFormat opencode`; VS Code/Copilot agent config uses `-ConfigFormat vscode`. Hermes gets the same tools through MCP; no TaskPilot CLI or helper is an agent interface.
 
 ## Tools
-Board: `taskpilot_list`, `taskpilot_get`, `taskpilot_add`, `taskpilot_claim`, `taskpilot_update`, `taskpilot_complete`, `taskpilot_block`, `taskpilot_approve`, `taskpilot_reject`.
+Board: `taskpilot_list`, `taskpilot_get`, `taskpilot_add`, `taskpilot_claim`, `taskpilot_update`, `taskpilot_dispatch` (supervisor assigns NEW/REOPEN to an available agent/model), `taskpilot_complete`, `taskpilot_block`, `taskpilot_approve`, `taskpilot_reject`.
 Orchestration: `taskpilot_eligible`, `taskpilot_qget`, `taskpilot_launch`, `taskpilot_runner_status`, `taskpilot_gate`, `taskpilot_brief_similarity`, `taskpilot_qdetect`.
