@@ -231,26 +231,42 @@ function Get-RunnerContextPack([string]$RootPath, $Task) {
   return $text
 }
 function Test-RunnerResult([string]$RootPath, $Task) {
-  $folder = [string](Get-TaskPilotProp $Task 'folder' '')
+  $folder = ([string](Get-TaskPilotProp $Task 'folder' '')).Replace('\','/').Trim().Trim('/')
   $out = [string](Get-TaskPilotProp $Task 'output' '')
-  $doneRoot = Join-Path $RootPath "Done"
+  $doneRoot = [System.IO.Path]::GetFullPath((Join-Path $RootPath "Done"))
+  $doneWithSep = $doneRoot.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
   $checked = @()
   if ($out.Trim()) {
+    $seen = @{}
     foreach ($raw in @($out -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
-      $rel = $raw.Replace('\','/').TrimStart('/')
-      if ($rel -match '^Done/') { $rel = $rel.Substring(5) }
+      $rel = ([string]$raw).Replace('\','/').Trim().TrimStart('/')
+      if ($rel -match '(?i)^Done/') { $rel = $rel.Substring(5) }
+      if (-not $rel) { return [pscustomobject]@{ Ok = $false; Reason = "empty output path"; Files = @() } }
       if ($rel -match '(^|/)\.\.(/|$)') { return [pscustomobject]@{ Ok = $false; Reason = ("unsafe output path: " + $raw); Files = @() } }
+      $leaf = Split-Path -Leaf $rel
+      if ($rel -match '(?i)(^|/)Example(/|$)' -or $leaf -match '(?i)^request\.' -or $leaf -ieq 'data.json') { return [pscustomobject]@{ Ok = $false; Reason = ("forbidden deliverable path: " + $raw); Files = @() } }
+      if ($folder -and -not ($rel -ieq $folder -or $rel.StartsWith($folder + '/', [System.StringComparison]::OrdinalIgnoreCase))) {
+        return [pscustomobject]@{ Ok = $false; Reason = ("output outside task folder Done/" + $folder + ": " + $raw); Files = @() }
+      }
       $p = [System.IO.Path]::GetFullPath((Join-Path $doneRoot $rel))
+      if (-not $p.StartsWith($doneWithSep, [System.StringComparison]::OrdinalIgnoreCase)) { return [pscustomobject]@{ Ok = $false; Reason = ("output outside Done/: " + $raw); Files = @() } }
       if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return [pscustomobject]@{ Ok = $false; Reason = ("missing declared output Done/" + $rel); Files = @() } }
       $len = (Get-Item -LiteralPath $p).Length
       if ($len -le 0) { return [pscustomobject]@{ Ok = $false; Reason = ("empty declared output Done/" + $rel); Files = @() } }
-      $checked += $rel
+      $key = $rel.ToLowerInvariant()
+      if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $checked += $rel }
     }
-    return [pscustomobject]@{ Ok = $true; Reason = "declared outputs verified"; Files = @($checked) }
+    return [pscustomobject]@{ Ok = $true; Reason = ("declared outputs verified (" + $checked.Count + ")"); Files = @($checked) }
   }
-  $ddir = if ($folder) { Join-Path $doneRoot $folder } else { $doneRoot }
+  $ddir = $doneRoot
+  if ($folder) { foreach ($seg in ($folder -split '/')) { $ddir = Join-Path $ddir $seg } }
+  $ddir = [System.IO.Path]::GetFullPath($ddir)
+  if (-not ($ddir -ieq $doneRoot -or $ddir.StartsWith($doneWithSep, [System.StringComparison]::OrdinalIgnoreCase))) { return [pscustomobject]@{ Ok = $false; Reason = "invalid task folder"; Files = @() } }
   if (-not (Test-Path -LiteralPath $ddir -PathType Container)) { return [pscustomobject]@{ Ok = $false; Reason = ("no delivery folder Done/" + $folder); Files = @() } }
-  $files = @(Get-ChildItem -LiteralPath $ddir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 -and $_.Name -notlike '*.handover.md' } | Select-Object -First 20)
+  $files = @(Get-ChildItem -LiteralPath $ddir -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+    $rel = $_.FullName.Substring($doneRoot.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
+    $_.Length -gt 0 -and $_.Name -notlike '*.handover.md' -and $rel -notmatch '(?i)(^|/)Example(/|$)' -and $_.Name -notmatch '(?i)^request\.' -and $_.Name -ine 'data.json'
+  } | Select-Object -First 20)
   if ($files.Count -eq 0) { return [pscustomobject]@{ Ok = $false; Reason = ("no non-empty deliverable files in Done/" + $folder); Files = @() } }
   return [pscustomobject]@{ Ok = $true; Reason = ("deliverables found: " + $files.Count + " file(s)"); Files = @($files | ForEach-Object { $_.Name }) }
 }

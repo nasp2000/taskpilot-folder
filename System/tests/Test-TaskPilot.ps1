@@ -323,6 +323,12 @@ Write-Output ("cost=" + ([bool]($null -eq $a.costUsd -and $a.costRuns -eq 0)))
 '@
   $res = Invoke-TestScript $mprobe @()
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "done=[1-9]" -and $res.StdOut -match "failed=[1-9]" -and $res.StdOut -match "time=True" -and $res.StdOut -match "cost=True") "agent metrics aggregate done/failed/runs/time and cost absence"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Outside output","folder":"Excel","request":"x","agent":"opencode"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T6", "-Json", '{"output":"Other/out.txt"}'))
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T6")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $t6 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T6" })[0]
+  Test-Ok ($res.ExitCode -eq 0 -and $t6.state -eq "BLOCKED" -and $t6.missing -match "outside task folder") "deliverable validation rejects output outside the task folder"
 }
 
 Test-Run "Native Tarefas importer (tasks, sessions, models, idempotency)" {
