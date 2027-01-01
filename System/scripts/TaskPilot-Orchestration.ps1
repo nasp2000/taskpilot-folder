@@ -302,7 +302,8 @@ try {
       $par = 1; try { $par = [int](Get-TaskPilotProp $boardObj.Data.settings 'parallelism' 1) } catch { $par = 1 }; if ($par -lt 1) { $par = 1 }; if ($par -gt 4) { $par = 4 }
       $cfg = Get-HermesConfig
       if ($null -ne $cfg -and $null -ne $cfg.PSObject.Properties['parallelism']) { try { $par = [Math]::Max(1, [Math]::Min(4, [int]$cfg.parallelism)) } catch { } }
-      if ($live -ge $par) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: live=" + $live + " target=" + $par) }) -Compress); exit 3 }
+      $boardActive = Get-TaskPilotActiveTaskCount $Root $TaskId
+      if ($live -ge $par -or $boardActive -ge $par) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: live=" + $live + " active=" + $boardActive + " target=" + $par) }) -Compress); exit 3 }
       if ($DryRun) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; dryRun = $true; taskId = $TaskId; model = $sel.Model }) -Compress); exit 0 }
       $ps = Get-TaskPilotPowerShellCommand
       $runner = Join-Path $PSScriptRoot "TaskPilot-Runner.ps1"

@@ -289,6 +289,17 @@ $script:RunnerClaim = {
   if (@('NEW','REOPEN') -notcontains $state) {
     if (@('STARTED','IN_PROGRESS') -notcontains $state -or -not (Test-RunnerTaskStale $task $data.settings)) { throw ("task " + $ctx.id + " is not runnable from state " + $state) }
   }
+  $par = 1
+  try { $par = [int](Get-TaskPilotProp $data.settings 'parallelism' 1) } catch { $par = 1 }
+  if ($par -lt 1) { $par = 1 }
+  if ($par -gt 4) { $par = 4 }
+  $active = 0
+  foreach ($ot in @(Get-TaskPilotTasks $data)) {
+    $oid = [string](Get-TaskPilotProp $ot 'id' '')
+    if ($oid -ieq [string]$ctx.id) { continue }
+    if (Test-TaskPilotActiveClaim $Root $ot) { $active++ }
+  }
+  if ($active -ge $par) { throw ("parallel slot full (" + $active + "/" + $par + "); task " + $ctx.id + " must wait") }
   $now = Get-TaskPilotNowText
   Set-TaskPilotProp $task 'state' 'STARTED'
   Set-TaskPilotProp $task 'attempts' ([int](Get-TaskPilotProp $task 'attempts' 0) + 1)

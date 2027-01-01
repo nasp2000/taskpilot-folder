@@ -119,6 +119,19 @@ function Test-TaskPilotActiveClaim([string]$Root, $Task) {
   return (((Get-Date) - $dt).TotalMinutes -lt $stale)
 }
 
+function Get-TaskPilotActiveTaskCount([string]$Root, [string]$ExcludeId = "") {
+  $count = 0
+  try {
+    $b = Read-TaskPilotBoard $Root
+    foreach ($t in @(Get-TaskPilotTasks $b.Data)) {
+      $id = [string](Get-TaskPilotProp $t 'id' '')
+      if ($ExcludeId -and $id -ieq $ExcludeId) { continue }
+      if (Test-TaskPilotActiveClaim $Root $t) { $count++ }
+    }
+  } catch { }
+  return $count
+}
+
 function Test-TaskPilotBoardIntegrity($Data) {
   if ($null -eq $Data) { throw 'board integrity: empty task data' }
   $tasksProp = $Data.PSObject.Properties['tasks']
