@@ -334,6 +334,21 @@ Write-Output ("cost=" + ([bool]($null -eq $a.costUsd -and $a.costRuns -eq 0)))
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t6 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T6" })[0]
   Test-Ok ($res.ExitCode -eq 0 -and $t6.state -eq "BLOCKED" -and $t6.missing -match "outside task folder") "deliverable validation rejects output outside the task folder"
+  $instDir = Join-Path $r "System/instructions/Excel"; [void](New-Item -ItemType Directory -Force -Path $instDir)
+  Write-TestText (Join-Path $instDir "docgen-spec.json") '{"schema":"taskpilot.docgen-spec.v1"}'
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Docgen output","folder":"Excel","request":"x","agent":"opencode"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T7", "-Json", '{"output":"Excel/T7_out.txt"}'))
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T7")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $t7 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T7" })[0]
+  Test-Ok ($res.ExitCode -eq 0 -and $t7.state -eq "BLOCKED" -and $t7.missing -match "missing docgen report") "runner blocks docgen output without pass report"
+  $vd = Join-Path $r "System/Temp/verify/T7_out"; [void](New-Item -ItemType Directory -Force -Path $vd)
+  Write-TestText (Join-Path $vd "report.json") '{"schema":"taskpilot.docgen-verify.v1","status":"pass"}'
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T7", "-Json", '{"state":"REOPEN"}'))
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T7")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $t7 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T7" })[0]
+  Test-Ok ($res.ExitCode -eq 0 -and $t7.state -eq "DONE") "runner accepts docgen output with pass report"
 }
 
 Test-Run "Native Tarefas importer (tasks, sessions, models, idempotency)" {

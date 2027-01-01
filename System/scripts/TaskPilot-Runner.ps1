@@ -235,6 +235,9 @@ function Test-RunnerResult([string]$RootPath, $Task) {
   $out = [string](Get-TaskPilotProp $Task 'output' '')
   $doneRoot = [System.IO.Path]::GetFullPath((Join-Path $RootPath "Done"))
   $doneWithSep = $doneRoot.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
+  $docgenSpec = $false
+  if ($folder) { $docgenSpec = Test-Path -LiteralPath (Join-Path $RootPath ("System/instructions/" + $folder + "/docgen-spec.json")) -PathType Leaf }
+  $docgenExt = @('.pptx','.docx','.xlsx','.txt','.md','.csv','.rtf')
   $checked = @()
   if ($out.Trim()) {
     $seen = @{}
@@ -253,6 +256,13 @@ function Test-RunnerResult([string]$RootPath, $Task) {
       if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return [pscustomobject]@{ Ok = $false; Reason = ("missing declared output Done/" + $rel); Files = @() } }
       $len = (Get-Item -LiteralPath $p).Length
       if ($len -le 0) { return [pscustomobject]@{ Ok = $false; Reason = ("empty declared output Done/" + $rel); Files = @() } }
+      if ($docgenSpec -and ($docgenExt -contains [System.IO.Path]::GetExtension($rel).ToLowerInvariant())) {
+        $report = Join-Path $RootPath ("System/Temp/verify/" + [System.IO.Path]::GetFileNameWithoutExtension($rel) + "/report.json")
+        if (-not (Test-Path -LiteralPath $report -PathType Leaf)) { return [pscustomobject]@{ Ok = $false; Reason = ("missing docgen report for Done/" + $rel + " (expected System/Temp/verify/" + [System.IO.Path]::GetFileNameWithoutExtension($rel) + "/report.json)"); Files = @() } }
+        try { $rj = Read-TaskPilotUtf8 $report | ConvertFrom-Json } catch { return [pscustomobject]@{ Ok = $false; Reason = ("invalid docgen report for Done/" + $rel); Files = @() } }
+        $dstatus = [string](Get-TaskPilotProp $rj 'status' '')
+        if ($dstatus -ne 'pass') { return [pscustomobject]@{ Ok = $false; Reason = ("docgen verification not pass (" + $dstatus + ") for Done/" + $rel); Files = @() } }
+      }
       $key = $rel.ToLowerInvariant()
       if (-not $seen.ContainsKey($key)) { $seen[$key] = $true; $checked += $rel }
     }
