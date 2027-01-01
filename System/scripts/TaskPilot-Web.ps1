@@ -111,6 +111,7 @@ function Send-WebResponse($Stream, [int]$Status, [string]$ContentType, [byte[]]$
   elseif ($Status -eq 404) { $reason = "Not Found" }
   elseif ($Status -eq 405) { $reason = "Method Not Allowed" }
   elseif ($Status -eq 409) { $reason = "Conflict" }
+  elseif ($Status -eq 423) { $reason = "Locked" }
   elseif ($Status -eq 413) { $reason = "Payload Too Large" }
   elseif ($Status -eq 500) { $reason = "Internal Server Error" }
   elseif ($Status -eq 503) { $reason = "Service Unavailable" }
@@ -492,6 +493,7 @@ function Handle-WebRequest($Stream, $Req) {
     try { $writeLocked = $writeLock.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $writeLocked = $true }
     if (-not $writeLocked) { try { $writeLock.Dispose() } catch { }; Send-WebJson $Stream 503 @{ ok = $false; error = "board busy, retry" }; return }
     try {
+      try { Assert-TaskPilotBoardWriterLease $Root } catch { Send-WebJson $Stream 423 @{ ok = $false; error = $_.Exception.Message }; return }
       $current = Read-Utf8 $indexPath
       $currentBlock = Get-TaskBlock $current
       $updated = $false

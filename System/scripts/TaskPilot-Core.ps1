@@ -717,10 +717,34 @@ function Unlock-TaskPilotBoardWrite($Mutex) {
   try { $Mutex.ReleaseMutex() } catch { }
   try { $Mutex.Dispose() } catch { }
 }
+function Assert-TaskPilotBoardWriterLease([string]$Root) {
+  $stateDir = Join-Path (Join-Path $Root 'System') 'state'
+  if (-not (Test-Path -LiteralPath $stateDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $stateDir) }
+  $lp = Join-Path $stateDir 'board-lock.json'
+  $nowE = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  $hostName = [System.Net.Dns]::GetHostName()
+  $lockedMsg = ''
+  if (Test-Path -LiteralPath $lp -PathType Leaf) {
+    try {
+      $old = Read-TaskPilotUtf8 $lp | ConvertFrom-Json
+      $oh = [string]$old.host
+      $exp = 0; [void][int64]::TryParse([string]$old.expiresAt, [ref]$exp)
+      if ($oh -and $oh -ine $hostName -and $exp -gt $nowE) {
+        $until = [DateTimeOffset]::FromUnixTimeSeconds($exp).ToLocalTime().ToString('yyyy-MM-dd HH:mm')
+        $lockedMsg = "board is locked by another writer host '" + $oh + "' until " + $until + " (one writer machine at a time)"
+      }
+    } catch { }
+  }
+  if ($lockedMsg) { throw $lockedMsg }
+  $obj = [ordered]@{ schema = 'taskpilot.board-lock.v1'; host = $hostName; user = [System.Environment]::UserName; pid = $PID; at = $nowE; expiresAt = ($nowE + 300); ttlSeconds = 300 }
+  Write-TaskPilotFileAtomic $lp (ConvertTo-Json -InputObject $obj -Depth 4)
+}
+
 function Invoke-TaskPilotBoardTransaction {
   param([string]$Root, [scriptblock]$Mutator, $Context = $null)
   $mutex = Lock-TaskPilotBoardWrite
   try {
+    Assert-TaskPilotBoardWriterLease $Root
     $tx = Read-TaskPilotBoard $Root
     $res = & $Mutator $tx.Data $Context
     Set-TaskPilotProp $tx.Data 'updated' (Get-TaskPilotToday)
@@ -852,7 +876,7 @@ function Get-TaskPilotMetrics([string]$Root) {
         if ($phase -ne 'END') { continue }
         if (-not $agent) { $agent = $curAgent }
         if (-not $agent) { $agent = 'unknown' }
-        if (-not $agents.ContainsKey($agent)) { $agents[$agent] = @{ runs = 0; done = 0; failed = 0; review = 0; other = 0; active = 0; totalSeconds = 0.0; totalCost = 0.0; costRuns = 0 } }
+        if (-not $agents.ContainsKey($agent)) { $agents[$agent] = @{ runs = 0; done = 0; failed = 0; review = 0; other = 0; active = 0; totalSeconds = 0.0; totalCost = 0.0; costRuns = 0; tokensInput = 0; tokensOutput = 0 } }
         $m = $agents[$agent]
         $m.runs = [int]$m.runs + 1
         $st = [string](Get-TaskPilotProp $e 'state' '')
@@ -864,6 +888,7 @@ function Get-TaskPilotMetrics([string]$Root) {
         if ($null -ne $el) { try { $m.totalSeconds = [double]$m.totalSeconds + [double]$el } catch { } }
         $cost = Get-TaskPilotProp $e 'costUsd' $null
         if ($null -ne $cost) { try { $m.totalCost = [double]$m.totalCost + [double]$cost; $m.costRuns = [int]$m.costRuns + 1 } catch { } }
+        try { $m.tokensInput = [int64]$m.tokensInput + [int64](Get-TaskPilotProp $e 'tokensInput' 0); $m.tokensOutput = [int64]$m.tokensOutput + [int64](Get-TaskPilotProp $e 'tokensOutput' 0) } catch { }
       }
     }
   }
@@ -873,7 +898,7 @@ function Get-TaskPilotMetrics([string]$Root) {
       $st = [string](Get-TaskPilotProp $t 'state' '')
       if (@('STARTED','IN_PROGRESS') -notcontains $st) { continue }
       $ag = [string](Get-TaskPilotProp $t 'agent' 'copilot'); if (-not $ag) { $ag = 'copilot' }
-      if (-not $agents.ContainsKey($ag)) { $agents[$ag] = @{ runs = 0; done = 0; failed = 0; review = 0; other = 0; active = 0; totalSeconds = 0.0; totalCost = 0.0; costRuns = 0 } }
+      if (-not $agents.ContainsKey($ag)) { $agents[$ag] = @{ runs = 0; done = 0; failed = 0; review = 0; other = 0; active = 0; totalSeconds = 0.0; totalCost = 0.0; costRuns = 0; tokensInput = 0; tokensOutput = 0 } }
       $agents[$ag].active = [int]$agents[$ag].active + 1
     }
   } catch { }
@@ -883,7 +908,7 @@ function Get-TaskPilotMetrics([string]$Root) {
     $avg = if ([int]$m.runs -gt 0) { [Math]::Round([double]$m.totalSeconds / [int]$m.runs, 1) } else { 0 }
     $costUsd = $null
     if ([int]$m.costRuns -gt 0) { $costUsd = [Math]::Round([double]$m.totalCost, 4) }
-    $out += [ordered]@{ agent = $k; runs = [int]$m.runs; done = [int]$m.done; failed = [int]$m.failed; review = [int]$m.review; other = [int]$m.other; active = [int]$m.active; totalSeconds = [Math]::Round([double]$m.totalSeconds, 1); avgSeconds = $avg; costUsd = $costUsd; costRuns = [int]$m.costRuns }
+    $out += [ordered]@{ agent = $k; runs = [int]$m.runs; done = [int]$m.done; failed = [int]$m.failed; review = [int]$m.review; other = [int]$m.other; active = [int]$m.active; totalSeconds = [Math]::Round([double]$m.totalSeconds, 1); avgSeconds = $avg; costUsd = $costUsd; costRuns = [int]$m.costRuns; tokensInput = [int64]$m.tokensInput; tokensOutput = [int64]$m.tokensOutput; tokensTotal = [int64]$m.tokensInput + [int64]$m.tokensOutput }
   }
   return [ordered]@{ ok = $true; generatedAt = (Get-TaskPilotNowText); agents = $out }
 }

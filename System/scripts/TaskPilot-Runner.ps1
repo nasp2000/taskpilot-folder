@@ -368,6 +368,34 @@ function Get-RunnerCandidates {
   return $out.ToArray()
 }
 
+function Get-RunnerUsage([string]$StdOut) {
+  $res = [ordered]@{ costUsd = $null; tokensInput = 0; tokensOutput = 0; tokensReasoning = 0; tokensCacheRead = 0; tokensCacheWrite = 0; found = $false }
+  if ([string]::IsNullOrWhiteSpace($StdOut)) { return $null }
+  foreach ($line in ($StdOut -split "`r?`n")) {
+    $t = $line.Trim(); if (-not $t.StartsWith('{')) { continue }
+    try { $ev = $t | ConvertFrom-Json } catch { continue }
+    $part = Get-TaskPilotProp $ev 'part' $ev
+    $ptype = [string](Get-TaskPilotProp $part 'type' '')
+    $etype = [string](Get-TaskPilotProp $ev 'type' '')
+    if ($ptype -notin @('step-finish','step_finish') -and $etype -notin @('step-finish','step_finish')) { continue }
+    $res.found = $true
+    $cost = Get-TaskPilotProp $part 'cost' $null
+    if ($null -ne $cost) { try { if ($null -eq $res.costUsd) { $res.costUsd = 0.0 }; $res.costUsd = [double]$res.costUsd + [double]$cost } catch { } }
+    $tok = Get-TaskPilotProp $part 'tokens' $null
+    if ($null -ne $tok) {
+      foreach ($pair in @(@('input','tokensInput'),@('output','tokensOutput'),@('reasoning','tokensReasoning'))) {
+        try { $v = [int64](Get-TaskPilotProp $tok $pair[0] 0); $res[$pair[1]] = [int64]$res[$pair[1]] + $v } catch { }
+      }
+      $cache = Get-TaskPilotProp $tok 'cache' $null
+      if ($null -ne $cache) {
+        try { $res.tokensCacheRead = [int64]$res.tokensCacheRead + [int64](Get-TaskPilotProp $cache 'read' 0) } catch { }
+        try { $res.tokensCacheWrite = [int64]$res.tokensCacheWrite + [int64](Get-TaskPilotProp $cache 'write' 0) } catch { }
+      }
+    }
+  }
+  if (-not $res.found) { return $null }
+  return [pscustomobject]$res
+}
 function Invoke-RunnerTask($Task, $Agent) {
   $id = [string](Get-TaskPilotProp $Task 'id' '')
   $agentName = [string](Get-TaskPilotProp $Agent 'name' $id)
@@ -457,6 +485,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   $logRel = "System/logs/runs/" + $id + "-" + $stamp + ".log"
   $logText = "Task: $id`nAgent: $agentName`nModel: $model`nExecutable: $exe`nStarted: " + (Get-RunnerNowText) + "`nElapsedSeconds: " + $elapsedSec + "`nExitCode: " + $res.ExitCode + "`nTimedOut: " + $res.TimedOut + "`nCanceled: " + $res.Canceled + "`n`n--- PROMPT ---`n$prompt`n`n--- STDOUT ---`n" + $res.StdOut + "`n--- STDERR ---`n" + $res.StdErr + "`n"
   Write-TaskPilotUtf8 (Join-Path $Root $logRel) $logText
+  $usage = Get-RunnerUsage ([string]$res.StdOut)
   $validation = if ((-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0)) { Test-RunnerResult $Root $Task } else { [pscustomobject]@{ Ok = $true; Reason = ''; Files = @() } }
   $validationOk = [bool]$validation.Ok
   $success = (-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0) -and $validationOk
@@ -528,7 +557,12 @@ function Invoke-RunnerTask($Task, $Agent) {
     [System.IO.File]::AppendAllText((Join-Path $nd "notifications.jsonl"), ($nrec + "`n"), (New-Object System.Text.UTF8Encoding($false)))
   } catch { }
   Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | " + $newState + " | " + $lastMsg + " | " + $logRel)
-  Add-RunnerJournal $Root $id ([ordered]@{ at = (Get-RunnerNowText); phase = 'END'; taskId = $id; agent = $agentId; state = $newState; model = $model; exitCode = $res.ExitCode; timedOut = $res.TimedOut; elapsedSec = $elapsedSec; validation = $(if ($validationOk) { $validation.Reason } else { 'FAILED: ' + $validation.Reason }); log = $logRel })
+  $endEntry = [ordered]@{ at = (Get-RunnerNowText); phase = 'END'; taskId = $id; agent = $agentId; state = $newState; model = $model; exitCode = $res.ExitCode; timedOut = $res.TimedOut; elapsedSec = $elapsedSec; validation = $(if ($validationOk) { $validation.Reason } else { 'FAILED: ' + $validation.Reason }); log = $logRel }
+  if ($null -ne $usage) {
+    $endEntry['tokensInput'] = $usage.tokensInput; $endEntry['tokensOutput'] = $usage.tokensOutput; $endEntry['tokensReasoning'] = $usage.tokensReasoning; $endEntry['tokensCacheRead'] = $usage.tokensCacheRead; $endEntry['tokensCacheWrite'] = $usage.tokensCacheWrite
+    if ($null -ne $usage.costUsd) { $endEntry['costUsd'] = [Math]::Round([double]$usage.costUsd, 6) }
+  }
+  Add-RunnerJournal $Root $id $endEntry
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = $newState; exitCode = $res.ExitCode; timedOut = $res.TimedOut; elapsedSec = $elapsedSec; log = $logRel })
   [Console]::Out.WriteLine("TaskPilot-Runner: " + $id + " -> " + $newState + " (" + $lastMsg + ")")
   return $success

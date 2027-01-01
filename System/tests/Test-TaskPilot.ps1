@@ -1014,6 +1014,14 @@ Write-Output ("recovered=" + ([bool]($rec.ok -and @(Get-TaskPilotTasks $b.Data).
   Test-Ok ($pr.StdOut -match "recovered=True") "board can be recovered from latest valid snapshot after corruption"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "list")
   Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).count -eq 2) "recovered board is readable by MCP"
+  $lockDir = Join-Path $r "System/state"; [void](New-Item -ItemType Directory -Force -Path $lockDir)
+  $future = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) + 300
+  Write-TestText (Join-Path $lockDir "board-lock.json") ('{"schema":"taskpilot.board-lock.v1","host":"another-host","expiresAt":' + $future + '}')
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Blocked by lease","request":"x"}')
+  Test-Ok ($res.ExitCode -ne 0 -and ($res.StdErr + $res.StdOut) -match "locked by another writer") "multi-machine lease blocks another writer host"
+  Write-TestText (Join-Path $lockDir "board-lock.json") ('{"schema":"taskpilot.board-lock.v1","host":"another-host","expiresAt":' + [int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 10) + '}')
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"After expiry","request":"x"}')
+  Test-Ok ($res.ExitCode -eq 0) "expired writer lease can be taken over"
 }
 
 Test-Run "Portable paths with spaces/apostrophe and tools policy" {

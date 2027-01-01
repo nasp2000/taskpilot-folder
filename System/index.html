@@ -1648,7 +1648,9 @@
         "run",
         "--standalone",
         "--agent",
-        "taskpilot"
+        "taskpilot",
+        "--format",
+        "json"
       ],
       "modelArgs": [
         "--model",
@@ -3710,7 +3712,7 @@
     var fmtSecs = function (n) { n = Number(n) || 0; if (n < 60) return n.toFixed(1) + 's'; var mm = Math.floor(n / 60); return mm + 'm ' + Math.round(n - mm * 60) + 's'; };
     var metricRows = metricAgents.length ? metricAgents.map(function (a) {
       var cost = (a.costRuns > 0 && a.costUsd !== null && a.costUsd !== undefined) ? '$' + Number(a.costUsd).toFixed(4) : 'cost n/a';
-      return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(a.agent || 'unknown') + '</span><span class="hmeta">done ' + esc(String(a.done || 0)) + ' · failed ' + esc(String(a.failed || 0)) + ' · runs ' + esc(String(a.runs || 0)) + ' · avg ' + esc(fmtSecs(a.avgSeconds)) + ' · total ' + esc(fmtSecs(a.totalSeconds)) + ' · ' + esc(cost) + (a.active ? ' · active ' + esc(String(a.active)) : '') + '</span></div>';
+      return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(a.agent || 'unknown') + '</span><span class="hmeta">done ' + esc(String(a.done || 0)) + ' · failed ' + esc(String(a.failed || 0)) + ' · runs ' + esc(String(a.runs || 0)) + ' · avg ' + esc(fmtSecs(a.avgSeconds)) + ' · total ' + esc(fmtSecs(a.totalSeconds)) + ' · ' + esc(cost) + ((a.tokensTotal && a.tokensTotal > 0) ? ' · tokens ' + esc(String(a.tokensTotal)) : '') + (a.active ? ' · active ' + esc(String(a.active)) : '') + '</span></div>';
     }).join('') : '<div class="hint">No agent runs recorded yet.</div>';
     var metricsHtml = '<div class="hist-card" style="grid-column:1/-1"><h3>Agent metrics</h3>' + metricRows + '</div>';
     var healthHtml = '<div class="hist-card" style="grid-column:1/-1"><h3>Health</h3><div class="model-lines">' +

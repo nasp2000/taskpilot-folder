@@ -102,6 +102,7 @@ function Send-Response($Stream, [int]$Status, [string]$ContentType, [byte[]]$Bod
   elseif ($Status -eq 404) { $reason = "Not Found" }
   elseif ($Status -eq 405) { $reason = "Method Not Allowed" }
   elseif ($Status -eq 409) { $reason = "Conflict" }
+  elseif ($Status -eq 423) { $reason = "Locked" }
   elseif ($Status -eq 500) { $reason = "Internal Server Error" }
   $head = "HTTP/1.1 " + $Status + " " + $reason + "`r`nContent-Type: " + $ContentType +
     "`r`nContent-Length: " + $BodyBytes.Length + "`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n"
@@ -535,6 +536,7 @@ function Handle-Request($Stream, $Req) {
     try { $writeLocked = $writeLock.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $writeLocked = $true }
     if (-not $writeLocked) { try { $writeLock.Dispose() } catch { }; Send-Json $Stream 503 @{ ok = $false; error = "board busy, retry" }; return }
     try {
+      try { Assert-TaskPilotBoardWriterLease $Root } catch { Send-Json $Stream 423 @{ ok = $false; error = $_.Exception.Message }; return }
       $current = Read-Utf8 $indexPath
       $curBlock = Get-TaskBlock $current
       if ($null -eq $curBlock) { Send-Json $Stream 500 @{ ok = $false; error = "current System/index.html has no task JSON block" }; return }
