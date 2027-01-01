@@ -862,8 +862,6 @@
         <select id="s-default-agent"></select>
         <span class="hint">Options come from <code>System/agents.json</code> and depend on this host. When enabled, each task can choose its agent and model; The built-in agent keeps using the watcher; CLI agents run through <code>System/scripts/TaskPilot-Runner.ps1</code>.</span>
       </div>
-      <label class="check-row" for="s-runner-service"><input id="s-runner-service" type="checkbox"> Run CLI agent runner continuously <span class="hint">(optional background service, polls every 60s)</span></label>
-      <span class="hint">Installs a hidden runner service (systemd user <code>taskpilot-runner.service</code> on Linux/RPi or Task Scheduler task <code>TaskPilot-Runner</code> on Windows) when settings are saved through the bridge/web page. Without it, the watcher still runs CLI-agent tasks on its schedule and <strong>Run agent now</strong> works manually.</span>
       <label class="check-row" id="s-awake-label" for="s-awake"><input id="s-awake" type="checkbox" checked> Keep this PC awake (invisible mouse nudge while idle)</label>
       <label class="check-row" id="s-autopaste-label" for="s-autopaste"><input id="s-autopaste" type="checkbox" checked> Open the agent and paste/send the prompt automatically</label>
       <span class="hint" id="s-auto-status">Open the local bridge launcher to let this page apply the schedule and auto-save directly.</span>
@@ -1955,7 +1953,6 @@
           webPassHash: typeof au.webPassHash === 'string' ? au.webPassHash : '',
           agentChoice: au.agentChoice === true,
           defaultAgent: typeof au.defaultAgent === 'string' && au.defaultAgent ? au.defaultAgent : 'copilot',
-          runnerService: au.runnerService === true,
           goKeyFile: typeof au.goKeyFile === 'string' ? au.goKeyFile : '',
 
           updates: au.updates !== false
@@ -2757,7 +2754,6 @@
     $('#s-awake').checked = auSet.keepAwake !== false;
     $('#s-autopaste').checked = auSet.autoPaste !== false;
     $('#s-agents').checked = auSet.agentChoice === true;
-    $('#s-runner-service').checked = auSet.runnerService === true;
     $('#s-updates').checked = auSet.updates !== false;
     $('#s-go-key-file').value = auSet.goKeyFile || '';
     syncUpdateControls();
@@ -2850,7 +2846,6 @@
           autoPaste: winHost ? $('#s-autopaste').checked : prevAu.autoPaste !== false,
           agentChoice: $('#s-agents').checked,
           defaultAgent: $('#s-default-agent').value || prevAu.defaultAgent || 'copilot',
-          runnerService: $('#s-runner-service').checked,
           goKeyFile: $('#s-go-key-file').value.trim(),
 
           updates: $('#s-updates').checked
