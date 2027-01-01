@@ -655,7 +655,7 @@ function Invoke-TaskPilotBoardTransaction {
 }
 
 
-function Get-TaskPilotFolderListing([string]$Root, [string]$Kind, [string]$RelPath = "") {
+function Resolve-TaskPilotFolderTarget([string]$Root, [string]$Kind, [string]$RelPath = "") {
   $k = ([string]$Kind).Trim().ToLowerInvariant()
   if (@("work","done") -notcontains $k) { throw "kind must be work or done" }
   $baseName = if ($k -eq "work") { "Work" } else { "Done" }
@@ -665,6 +665,12 @@ function Get-TaskPilotFolderListing([string]$Root, [string]$Kind, [string]$RelPa
   $target = if ($rel) { [System.IO.Path]::GetFullPath((Join-Path $base $rel)) } else { $base }
   $baseWithSep = $base.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
   if (-not ($target -ieq $base -or $target.StartsWith($baseWithSep, [System.StringComparison]::OrdinalIgnoreCase))) { throw "path outside folder" }
+  return [pscustomobject]@{ Kind = $k; Relative = $rel; FullName = $target }
+}
+
+function Get-TaskPilotFolderListing([string]$Root, [string]$Kind, [string]$RelPath = "") {
+  $t = Resolve-TaskPilotFolderTarget $Root $Kind $RelPath
+  $k = $t.Kind; $rel = $t.Relative; $target = $t.FullName
   $entries = @()
   if (Test-Path -LiteralPath $target -PathType Container) {
     $dirs = @(Get-ChildItem -LiteralPath $target -Directory -Force -ErrorAction SilentlyContinue | Sort-Object Name)
@@ -685,15 +691,9 @@ function Get-TaskPilotFolderListing([string]$Root, [string]$Kind, [string]$RelPa
 
 
 function Resolve-TaskPilotFolderFile([string]$Root, [string]$Kind, [string]$RelPath) {
-  $k = ([string]$Kind).Trim().ToLowerInvariant()
-  if (@("work","done") -notcontains $k) { throw "kind must be work or done" }
-  $baseName = if ($k -eq "work") { "Work" } else { "Done" }
-  $base = [System.IO.Path]::GetFullPath((Join-Path $Root $baseName))
-  $rel = ([string]$RelPath).Replace('\','/').Trim().Trim('/')
+  $t = Resolve-TaskPilotFolderTarget $Root $Kind $RelPath
+  $k = $t.Kind; $rel = $t.Relative; $target = $t.FullName
   if (-not $rel -or $rel -match '(^|/)\.\.(/|$)') { throw "invalid file path" }
-  $target = [System.IO.Path]::GetFullPath((Join-Path $base $rel))
-  $baseWithSep = $base.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
-  if (-not $target.StartsWith($baseWithSep, [System.StringComparison]::OrdinalIgnoreCase)) { throw "path outside folder" }
   if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "file not found" }
   $fi = Get-Item -LiteralPath $target
   return [pscustomobject]@{ FullName = $target; Name = $fi.Name; Size = [int64]$fi.Length }
@@ -701,15 +701,8 @@ function Resolve-TaskPilotFolderFile([string]$Root, [string]$Kind, [string]$RelP
 
 
 function Get-TaskPilotFolderZipBytes([string]$Root, [string]$Kind, [string]$RelPath = "") {
-  $k = ([string]$Kind).Trim().ToLowerInvariant()
-  if (@("work","done") -notcontains $k) { throw "kind must be work or done" }
-  $baseName = if ($k -eq "work") { "Work" } else { "Done" }
-  $base = [System.IO.Path]::GetFullPath((Join-Path $Root $baseName))
-  $rel = ([string]$RelPath).Replace('\','/').Trim().Trim('/')
-  if ($rel -match '(^|/)\.\.(/|$)') { throw "invalid folder path" }
-  $target = if ($rel) { [System.IO.Path]::GetFullPath((Join-Path $base $rel)) } else { $base }
-  $baseWithSep = $base.TrimEnd([char[]]@('\','/')) + [System.IO.Path]::DirectorySeparatorChar
-  if (-not ($target -ieq $base -or $target.StartsWith($baseWithSep, [System.StringComparison]::OrdinalIgnoreCase))) { throw "path outside folder" }
+  $t = Resolve-TaskPilotFolderTarget $Root $Kind $RelPath
+  $k = $t.Kind; $rel = $t.Relative; $target = $t.FullName
   if (-not (Test-Path -LiteralPath $target -PathType Container)) { throw "folder not found" }
   Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
   $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("taskpilot-folder-" + [guid]::NewGuid().ToString("N") + ".zip")
@@ -717,6 +710,66 @@ function Get-TaskPilotFolderZipBytes([string]$Root, [string]$Kind, [string]$RelP
     [System.IO.Compression.ZipFile]::CreateFromDirectory($target, $tmp, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     return [pscustomobject]@{ Name = (($k + "-" + ($rel -replace '/','-') + ".zip")).TrimStart('-'); Bytes = [System.IO.File]::ReadAllBytes($tmp) }
   } finally { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
+}
+
+
+function Get-TaskPilotDesktopEnvMap {
+  $map = @{}
+  foreach ($name in @('DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','DBUS_SESSION_BUS_ADDRESS')) {
+    $val = [System.Environment]::GetEnvironmentVariable($name)
+    if (-not [string]::IsNullOrWhiteSpace($val)) { $map[$name] = $val }
+  }
+  if ($map.ContainsKey('DISPLAY') -or $map.ContainsKey('WAYLAND_DISPLAY')) { return $map }
+  if (-not (Test-Path -LiteralPath '/proc' -PathType Container)) { return $map }
+  foreach ($procName in @('lxsession','pcmanfm','pcmanfm-pi','xfce4-session','gnome-session','openbox','wayfire')) {
+    foreach ($pr in @(Get-Process -Name $procName -ErrorAction SilentlyContinue)) {
+      $envPath = '/proc/' + $pr.Id + '/environ'
+      try {
+        if (-not (Test-Path -LiteralPath $envPath -PathType Leaf)) { continue }
+        $raw = [System.IO.File]::ReadAllText($envPath, [System.Text.Encoding]::UTF8)
+        foreach ($kv in ($raw -split "`0")) {
+          $i = $kv.IndexOf('=')
+          if ($i -le 0) { continue }
+          $k = $kv.Substring(0, $i); $v = $kv.Substring($i + 1)
+          if (@('DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','DBUS_SESSION_BUS_ADDRESS') -contains $k -and -not [string]::IsNullOrWhiteSpace($v)) { $map[$k] = $v }
+        }
+        if ($map.ContainsKey('DISPLAY') -or $map.ContainsKey('WAYLAND_DISPLAY')) { return $map }
+      } catch { }
+    }
+  }
+  return $map
+}
+
+function Open-TaskPilotFolderNative([string]$Root, [string]$Kind, [string]$RelPath = "") {
+  $t = Resolve-TaskPilotFolderTarget $Root $Kind $RelPath
+  if (-not (Test-Path -LiteralPath $t.FullName -PathType Container)) { throw "folder not found" }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $isWin = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+  if ($isWin) {
+    $psi.FileName = "explorer.exe"
+    $psi.Arguments = '"' + $t.FullName + '"'
+    $psi.UseShellExecute = $true
+  } else {
+    $cmd = Get-Command xdg-open -ErrorAction SilentlyContinue
+    if ($null -eq $cmd) {
+      foreach ($name in @('pcmanfm','nautilus','thunar','nemo','dolphin')) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($null -ne $cmd) { break }
+      }
+    }
+    if ($null -eq $cmd) { throw "native file manager launcher not found (xdg-open)" }
+    $psi.FileName = $cmd.Source
+    $psi.Arguments = '"' + $t.FullName.Replace('"','\"') + '"'
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $desktopEnv = Get-TaskPilotDesktopEnvMap
+    foreach ($key in $desktopEnv.Keys) { $psi.EnvironmentVariables[$key] = [string]$desktopEnv[$key] }
+  }
+  try {
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    if ($proc) { $proc.Dispose() }
+  } catch { throw ("could not open native file manager: " + $_.Exception.Message) }
+  return [ordered]@{ ok = $true; kind = $t.Kind; path = $t.Relative }
 }
 
 function Get-TaskPilotHistory([string]$Root) {

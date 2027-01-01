@@ -2901,7 +2901,7 @@
     var fol = ev.target.closest('button[data-open-folder],button[data-download-folder]');
     if (fol) {
       ev.preventDefault(); ev.stopPropagation();
-      if (fol.hasAttribute('data-open-folder')) openFolderBrowser(fol.getAttribute('data-open-folder'), fol.getAttribute('data-folder-path') || '');
+      if (fol.hasAttribute('data-open-folder')) openNativeFolder(fol.getAttribute('data-open-folder'), fol.getAttribute('data-folder-path') || '');
       else downloadFolderZip(fol.getAttribute('data-download-folder'), fol.getAttribute('data-folder-path') || '');
       return;
     }
@@ -3291,8 +3291,8 @@
       loadHistory();
     } catch (e) { toast('Backup failed: ' + (e && e.message ? e.message : String(e))); }
   });
-  $('#btn-open-work').addEventListener('click', function () { openFolderBrowser('work'); });
-  $('#btn-open-done').addEventListener('click', function () { openFolderBrowser('done'); });
+  $('#btn-open-work').addEventListener('click', function () { openNativeFolder('work'); });
+  $('#btn-open-done').addEventListener('click', function () { openNativeFolder('done'); });
   $('#folders-x').addEventListener('click', function () { $('#folders-dlg').close(); });
   $('#folders-up').addEventListener('click', function () { loadFolder(folderState.kind, folderState.parent); });
   async function downloadFolderFile(path, name) {
@@ -3775,11 +3775,12 @@
       }).join('');
     } catch (e) { toast('Folder failed: ' + (e && e.message ? e.message : String(e))); }
   }
-  function openFolderBrowser(kind, path) {
-    if (!bridgeMode) { toast('Open via TaskPilot launcher/web page to browse folders.'); return; }
-    var dlg = $('#folders-dlg');
-    if (!dlg.open) dlg.showModal();
-    loadFolder(kind, path || '');
+  async function openNativeFolder(kind, path) {
+    if (!bridgeMode) { toast('Open via TaskPilot launcher/web page to open folders.'); return; }
+    try {
+      var r = await bridgeRequest('/api/open-folder', { method: 'POST', body: { kind: kind, path: path || '' } });
+      if (!r.data || !r.data.ok) throw new Error((r.data && r.data.error) || 'open failed');
+    } catch (e) { toast('Open folder failed: ' + (e && e.message ? e.message : String(e))); }
   }
   async function downloadFolderZip(kind, path) {
     if (!bridgeMode) { toast('Open via TaskPilot launcher/web page to download folders.'); return; }

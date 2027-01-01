@@ -852,6 +852,22 @@ $bk = Join-Path $r ("System/Archive/backups/" + $b.name + "/manifest.json")
 [System.IO.File]::WriteAllText($idx, "tampered")
 $rest = Restore-TaskPilotBackup $r $b.name
 $h = Get-TaskPilotHistory $r
+if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
+  $fb = Join-Path $r "fakebin"; [void][System.IO.Directory]::CreateDirectory($fb)
+  $fakeOpen = Join-Path $fb "xdg-open"
+  [System.IO.File]::WriteAllText($fakeOpen, "#!/bin/sh`nprintf '%s\n' `"`$@`" >> `"`$TASKPILOT_OPEN_LOG`"`n")
+  & chmod +x $fakeOpen
+  $openLog = Join-Path $r "open-folder.log"
+  $oldPath = $env:PATH; $oldLog = $env:TASKPILOT_OPEN_LOG
+  $env:PATH = $fb + ":" + $env:PATH; $env:TASKPILOT_OPEN_LOG = $openLog
+  try {
+    $opened = Open-TaskPilotFolderNative $r "work" "Test"
+    Start-Sleep -Milliseconds 300
+    $logged = if (Test-Path -LiteralPath $openLog) { Get-Content -Raw -LiteralPath $openLog } else { "" }
+    Write-Output ("native=" + ([bool]($opened.ok -and $logged -match "Work/Test")))
+    try { Open-TaskPilotFolderNative $r "work" "../" | Out-Null; Write-Output "guard=bad" } catch { Write-Output "guard=ok" }
+  } finally { $env:PATH = $oldPath; $env:TASKPILOT_OPEN_LOG = $oldLog }
+}
 Write-Output ("folder=" + (@($f.entries | Where-Object { $_.type -eq "dir" -and $_.name -eq "Test" }).Count))
 Write-Output ("nested=" + (@((Get-TaskPilotFolderListing $r "work" "Test").entries | Where-Object { $_.name -eq "hello.txt" }).Count))
 Write-Output ("file=" + $ff.Name)
@@ -862,6 +878,7 @@ Write-Output ("history=" + ([bool]($null -ne $h.health -and @($h.localBackups).C
 '@
   $res = Invoke-TestScript $probe @()
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "folder=1" -and $res.StdOut -match "nested=1" -and $res.StdOut -match "file=hello.txt") "folder browser lists folders and files"
+  if (-not $script:TestIsWin) { Test-Ok ($res.StdOut -match "native=True" -and $res.StdOut -match "guard=ok") "native folder shortcut launches file manager inside Work/Done" }
   Test-Ok ($res.StdOut -match "backup=True" -and $res.StdOut -match "restored=True" -and $res.StdOut -match "safety=True") "backup and restore recover the board with safety backup"
   Test-Ok ($res.StdOut -match "history=True") "history exposes health, snapshots and local backups"
 }
