@@ -162,6 +162,15 @@ Test-Run "CLI board, review gate, handover and agents/model" {
   $task = ($res.StdOut | ConvertFrom-Json).task
   Test-Ok ($res.ExitCode -eq 0 -and $task.id -eq "T1" -and $task.agent -eq "opencode" -and $task.model -eq "provider/model-a" -and $task.requiresReview -eq $true) "CLI add stores unicode title, agent, model, requiresReview"
   Test-Ok (Test-Path -LiteralPath (Join-Path $r ($res.StdOut | ConvertFrom-Json).snapshot)) "CLI add creates index snapshot"
+  $protected = @{ agent = "copilot"; model = "other/model"; folder = "Other"; priority = "High"; session = "ses_x"; modelPolicy = "paid" }
+  $allRejected = $true
+  foreach ($pk in $protected.Keys) {
+    $payload = @{}; $payload[$pk] = $protected[$pk]
+    $ru = Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T1", "-Json", ($payload | ConvertTo-Json -Compress))
+    if ($ru.ExitCode -eq 0 -or ($ru.StdErr + $ru.StdOut) -notmatch "field not allowed") { $allRejected = $false }
+  }
+  $t1After = (Invoke-TestScript $mcp @("-Root", $r, "-Command", "get", "-Id", "T1")).StdOut | ConvertFrom-Json
+  Test-Ok ($allRejected -and $t1After.agent -eq "opencode" -and $t1After.model -eq "provider/model-a" -and $t1After.folder -eq "Excel") "MCP update rejects protected fields (agent/model/folder/priority/session/modelPolicy)"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "claim", "-Id", "T1")
   Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).task.state -eq "STARTED" -and ($res.StdOut | ConvertFrom-Json).task.attempts -eq 1) "CLI claim sets STARTED/attempts"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "complete", "-Id", "T1", "-Json", '{"output":"Excel/T1_out.md","lastProgress":"done"}')

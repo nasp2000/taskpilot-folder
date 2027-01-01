@@ -135,7 +135,7 @@ $script:MutatorClaim = {
 $script:MutatorUpdate = {
   param($data, $ctx)
   $task = Get-TaskPilotTaskOrThrow $data (Get-TaskPilotArgString $ctx 'id')
-  $allowed = @('state','lastProgress','missing','output','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt','modelPolicy','modelFree','modelGo','modelUnlimited','model','agent','session','priority','folder')
+  $allowed = @('state','lastProgress','missing','output','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt')
   $oldState = [string](Get-TaskPilotProp $task 'state' '')
   $explicitAttempts = $false; $explicitFailures = $false
   $touched = 0
