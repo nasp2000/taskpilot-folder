@@ -311,7 +311,7 @@ try {
       $stamp = (Get-Date).ToString("yyyyMMdd-HHmmss", $Inv)
       $outLog = Join-Path $logDir ($TaskId + "-" + $stamp + ".out.log")
       $errLog = Join-Path $logDir ($TaskId + "-" + $stamp + ".err.log")
-      $argList = @("-NoProfile", "-File", $runner, "-Root", $Root, "-TaskId", $TaskId, "-Worker")
+      $argList = @("-NoProfile", "-File", $runner, "-Root", $Root, "-Once", "-Chain")
       $argLine = (@($argList | ForEach-Object { ConvertTo-TaskPilotArgString ([string]$_) }) -join " ")
       $spArgs = @{ FilePath = $ps; ArgumentList = $argLine; WorkingDirectory = $Root; RedirectStandardOutput = $outLog; RedirectStandardError = $errLog; PassThru = $true }
       if ($PSVersionTable.PSVersion.Major -lt 6 -or $IsWindows) { $spArgs['WindowStyle'] = 'Hidden' }

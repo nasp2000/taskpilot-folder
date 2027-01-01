@@ -503,25 +503,48 @@ function Invoke-Scan {
   }
   if (-not $scheduleOpen) { Write-Host ("[" + $nowText + "] manual Run now: schedule closed ignored") }
 
-  # Optional CLI agents (e.g. OpenCode): if a declared CLI-agent task is queued, run the TaskPilot runner now.
-  $cliPending = $false
+  # CLI agents: launch a detached one-at-a-time chain, wait until a session starts (max 180s), then return to sleep.
+  $cliPendingIds = @()
+  $cliActive = $false
   foreach ($ct in @($data.tasks)) {
     if ($null -eq $ct) { continue }
-    if (@('NEW','REOPEN') -notcontains ([string]$ct.state).ToUpperInvariant()) { continue }
     $ca = [string]$ct.agent
-    if (-not [string]::IsNullOrWhiteSpace($ca) -and $ca -ine 'copilot') { $cliPending = $true; break }
+    if ([string]::IsNullOrWhiteSpace($ca) -or $ca -ieq 'copilot') { continue }
+    $st = ([string]$ct.state).ToUpperInvariant()
+    if (@('NEW','REOPEN') -contains $st) { $cliPendingIds += [string]$ct.id }
+    elseif (@('STARTED','IN_PROGRESS') -contains $st) {
+      try { if (Test-TaskPilotActiveClaim $Root $ct) { $cliActive = $true } } catch { }
+    }
   }
-  if ($cliPending -and -not $DryRun) {
-    $runnerScript = Join-Path $PSScriptRoot "TaskPilot-Runner.ps1"
-    if (Test-Path -LiteralPath $runnerScript -PathType Leaf) {
-      try {
-        $runnerOut = & $runnerScript -Root $Root -Once 2>&1 | Out-String
-        if ($runnerOut.Trim()) { Write-Host $runnerOut.Trim() }
-        try { $data = Get-TaskData } catch { }
-      } catch {
-        Add-WatchLog ("- " + $nowText + " | WATCH_ERROR runner: " + $_.Exception.Message)
-        Write-Host ("[" + $nowText + "] WATCH_ERROR runner: " + $_.Exception.Message)
+  if (-not $DryRun -and -not $cliActive -and $cliPendingIds.Count -gt 0) {
+    try {
+      $before = @{}
+      foreach ($ct in @($data.tasks)) { if ($null -ne $ct) { $before[[string]$ct.id] = [string]$ct.state + '|' + [string]$ct.claimedAt + '|' + [string]$ct.attempts } }
+      $chainProc = Start-TaskPilotRunnerBackground $Root "" -Chain
+      $deadline = (Get-Date).AddSeconds(180)
+      while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 750
+        $started = $false
+        try {
+          $bd = Get-TaskData
+          foreach ($ct in @($bd.tasks)) {
+            if ($null -eq $ct) { continue }
+            $cid = [string]$ct.id
+            $ca = [string]$ct.agent
+            if ([string]::IsNullOrWhiteSpace($ca) -or $ca -ieq 'copilot') { continue }
+            $cur = [string]$ct.state + '|' + [string]$ct.claimedAt + '|' + [string]$ct.attempts
+            if ($cliPendingIds -contains $cid -and $before[$cid] -ne $cur) { $started = $true; break }
+            if (@('STARTED','IN_PROGRESS') -contains ([string]$ct.state).ToUpperInvariant() -and (Test-TaskPilotActiveClaim $Root $ct)) { $started = $true; break }
+          }
+        } catch { }
+        if ($started) { break }
+        try { if ($null -ne $chainProc -and $chainProc.HasExited) { break } } catch { }
       }
+      try { if ($null -ne $chainProc) { $chainProc.Dispose() } } catch { }
+      try { $data = Get-TaskData } catch { }
+    } catch {
+      Add-WatchLog ("- " + $nowText + " | WATCH_ERROR runner: " + $_.Exception.Message)
+      Write-Host ("[" + $nowText + "] WATCH_ERROR runner: " + $_.Exception.Message)
     }
   }
 

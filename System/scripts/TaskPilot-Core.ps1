@@ -695,9 +695,9 @@ function Start-TaskPilotDetached([string]$FilePath, [string[]]$Arguments, [strin
     foreach ($a in @($Arguments)) { $quoted += (ConvertTo-TaskPilotArgString ([string]$a)) }
     $psi.Arguments = ($quoted -join ' ')
   }
-  [void][System.Diagnostics.Process]::Start($psi)
+  return [System.Diagnostics.Process]::Start($psi)
 }
-function Start-TaskPilotRunnerBackground([string]$RootPath, [string]$TaskId = "") {
+function Start-TaskPilotRunnerBackground([string]$RootPath, [string]$TaskId = "", [switch]$Chain) {
   $runner = Join-Path (Join-Path (Join-Path $RootPath 'System') 'scripts') 'TaskPilot-Runner.ps1'
   if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'TaskPilot-Runner.ps1 not found' }
   $ps = Get-TaskPilotPowerShellCommand
@@ -705,7 +705,8 @@ function Start-TaskPilotRunnerBackground([string]$RootPath, [string]$TaskId = ""
   if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $argsList += '-ExecutionPolicy'; $argsList += 'Bypass' }
   $argsList += @('-NoProfile', '-File', $runner, '-Root', $RootPath, '-Once')
   if ($TaskId) { $argsList += @('-TaskId', $TaskId) }
-  Start-TaskPilotDetached $ps $argsList $RootPath
+  if ($Chain) { $argsList += @('-Chain') }
+  return (Start-TaskPilotDetached $ps $argsList $RootPath)
 }
 function Get-TaskPilotAgentModels([string]$RootPath, [string]$AgentId) {
   $agent = Get-TaskPilotAgent $RootPath $AgentId

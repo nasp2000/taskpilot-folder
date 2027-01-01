@@ -15,6 +15,7 @@ param(
   [switch]$ListModels,
   [switch]$ListSessions,
   [switch]$Worker,
+  [switch]$Chain,
   [int]$TimeoutSeconds = 0
 )
 $ErrorActionPreference = "Stop"
@@ -673,6 +674,7 @@ function Invoke-RunnerGuarded([scriptblock]$Action) {
 }
 try {
   $onePass = {
+    $script:RunnerPassRan = $false
     $pausedFile = Join-Path (Join-Path (Join-Path $Root "System") "state") "runner-paused.txt"
     if (Test-Path -LiteralPath $pausedFile -PathType Leaf) {
       Write-Output "TaskPilot-Runner: paused by user"
@@ -698,7 +700,7 @@ try {
     } catch { $parallel = 1 }
     if ($parallel -lt 1) { $parallel = 1 }
     if ($parallel -gt 4) { $parallel = 4 }
-    if ($TaskId) { $parallel = 1 }
+    if ($TaskId -or $Chain) { $parallel = 1 }
     $todo = @()
     $holds = @()
     $usedRuns = [int]$script:RunnerRunsToday
@@ -750,6 +752,7 @@ try {
         }
       }
     }
+    if ($ranCount -gt 0) { $script:RunnerPassRan = $true }
     if ($ranCount -eq 0 -and $holds.Count -gt 0) {
       $reason = ($holds -join '; ')
       [Console]::Out.WriteLine("TaskPilot-Runner: policy hold - " + $reason)
@@ -764,6 +767,13 @@ try {
     while ($true) {
       try { [void](Invoke-RunnerGuarded { & $onePass | Out-Null }) } catch { Write-RunnerLog ("- " + (Get-RunnerNowText) + " | ERROR " + $_.Exception.Message); [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: " + $_.Exception.Message) }
       Start-Sleep -Seconds ([Math]::Max(5, $IntervalSeconds))
+    }
+  } elseif ($Chain) {
+    while ($true) {
+      $script:RunnerPassRan = $false
+      try { [void](Invoke-RunnerGuarded { & $onePass }) } catch { Write-RunnerLog ("- " + (Get-RunnerNowText) + " | ERROR " + $_.Exception.Message); [Console]::Error.WriteLine("TaskPilot-Runner: ERROR: " + $_.Exception.Message); break }
+      if (-not $script:RunnerPassRan) { break }
+      Start-Sleep -Milliseconds 300
     }
   } else {
     [void](Invoke-RunnerGuarded { & $onePass })

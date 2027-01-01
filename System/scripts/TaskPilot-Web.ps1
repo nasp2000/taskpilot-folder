@@ -303,7 +303,7 @@ function Handle-WebRequest($Stream, $Req) {
       if ($body) { try { $reqObj = $body | ConvertFrom-Json } catch { $reqObj = $null } }
       $tid = ""
       if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "taskId") { $tid = [string]$reqObj.taskId }
-      Start-TaskPilotRunnerBackground $Root $tid
+      [void](Start-TaskPilotRunnerBackground $Root $tid)
       Send-WebJson $Stream 200 @{ ok = $true; started = $true }
     } catch { Send-WebJson $Stream 500 @{ ok = $false; error = $_.Exception.Message } }
     return

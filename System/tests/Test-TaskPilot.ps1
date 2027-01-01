@@ -529,10 +529,15 @@ $dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirector
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t1 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "no pending work" -and $t1.state -eq "NEW") "watcher dry-run ignores OpenCode task"
-  $res = Invoke-TestScript $watch @("-Root", $r, "-Once", "-NoOpen")
-  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
-  $t1 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
-  Test-Ok ($res.ExitCode -eq 0 -and $t1.state -eq "DONE" -and $res.StdOut -match "TaskPilot-Runner: T1 -> DONE") "watcher invokes runner for OpenCode task"
+  $res = Invoke-TestScript $watch @("-Root", $r, "-Once", "-NoOpen") 60
+  $t1 = $null
+  for ($i = 0; $i -lt 80; $i++) {
+    $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+    $t1 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
+    if ($t1.state -eq "DONE") { break }
+    Start-Sleep -Milliseconds 500
+  }
+  Test-Ok ($res.ExitCode -eq 0 -and $t1.state -eq "DONE") "watcher launches detached runner and OpenCode task completes"
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "System/state/last-trigger-prompt.txt"))) "OpenCode-only task does not trigger Copilot prompt"
 }
 
