@@ -195,12 +195,7 @@ function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   if ($explicit.Trim()) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $explicit.Trim(); Reason = "explicit model"; RetryAfterEpoch = 0 } }
   $table = Get-TaskPilotModelTable $Root
   $policy = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'free_daily')).Trim().ToLowerInvariant()
-  if ($policy -match 'free_ilimit|unlimited') { $policy = "free_unlimited" }
-  elseif ($policy -match 'free_diario|free_daily|^free$' -or [string]::IsNullOrWhiteSpace($policy)) { $policy = "free_daily" }
-  elseif ($policy -match '^pago$|^paid$|^go$') { $policy = "paid" }
-  elseif ($policy -ne "normal") { $policy = "free_daily" }
-  $uModel = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelUnlimited' '')) "u"
-  if ($uModel) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $uModel; Reason = "task unlimited model"; RetryAfterEpoch = 0 } }
+  if ($policy -match '^pago$|^paid$|^go$') { $policy = "paid" } else { $policy = "free_daily" }
   if (-not $table.Found) {
     return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = ""; Reason = "no model list configured"; RetryAfterEpoch = 0 }
   }
@@ -218,9 +213,9 @@ function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
     if ($r -match 'free') {
       if ($policy -eq "free_daily") { $blockFree = $true }
       elseif ($policy -eq "normal" -and -not $freeOnly) { $forcePaid = $true }
-      elseif ($policy -ne "paid" -and $policy -ne "free_unlimited") { $blockFree = $true }
+      elseif ($policy -ne "paid") { $blockFree = $true }
     } elseif ($r -match 'paid') {
-      if ($policy -ne "free_daily" -and $policy -ne "free_unlimited") { $blockPaid = $true }
+      if ($policy -eq "paid") { $blockPaid = $true }
     } else { $blockFree = $true; $blockPaid = $true }
   }
   $peak = Test-TaskPilotPeakNow $Root $Now
@@ -240,12 +235,6 @@ function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   $goPick = ""
   if ($goWanted) { $goPick = $goWanted } elseif (@($table.Go).Count -gt 0) { $goPick = [string]$table.Go[0].Model }
   if ($goPick -and (& $isPeakBlocked $goPick)) { $goPick = "" }
-  $unlModels = @($table.Unlimited)
-  if ($policy -eq "free_unlimited") {
-    $u = if ($unlModels.Count -gt 0) { [string]$unlModels[0] } else { "" }
-    if ($u) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $u; Reason = "policy free_unlimited"; RetryAfterEpoch = 0 } }
-    return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "no unlimited model configured"; RetryAfterEpoch = 0 }
-  }
   if ($policy -eq "paid") {
     if ($freeOnly) { return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "free_only mode blocks paid models"; RetryAfterEpoch = 0 } }
     if ($goPick) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $goPick; Reason = "policy paid (Go)"; RetryAfterEpoch = 0 } }

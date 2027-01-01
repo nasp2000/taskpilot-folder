@@ -738,16 +738,13 @@
             <datalist id="session-list"></datalist>
             <label for="f-model-policy">Model policy <span class="hint">(default Free daily; Paid only when chosen; explicit Model above wins)</span></label>
             <select id="f-model-policy" name="modelPolicy">
-              <option value="free_daily">Free daily only</option>
-              <option value="free_unlimited">Free unlimited only</option>
+              <option value="free_daily">Free daily (rotation)</option>
               <option value="paid">Paid (Go)</option>
             </select>
             <div class="grid2">
               <div class="fld"><label for="f-model-free">Free model override</label><input id="f-model-free" type="text" placeholder="auto"></div>
               <div class="fld"><label for="f-model-go">Go model override</label><input id="f-model-go" type="text" placeholder="auto"></div>
             </div>
-            <label for="f-model-unlimited">Unlimited model override <span class="hint">(always wins)</span></label>
-            <input id="f-model-unlimited" type="text" placeholder="auto">
           </div>
           <span class="hint">Agents come from <code>System/agents.json</code>; only those available on this host are listed. Add more entries there to extend.</span>
         </div>
@@ -2073,7 +2070,7 @@
       agent: str(t.agent) || 'copilot',
       model: str(t.model),
       session: str(t.session),
-      modelPolicy: ['free_daily','free_unlimited','paid'].indexOf(str(t.modelPolicy)) >= 0 ? str(t.modelPolicy) : 'free_daily',
+      modelPolicy: String(t.modelPolicy).toLowerCase() === 'paid' ? 'paid' : 'free_daily',
       modelFree: str(t.modelFree),
       modelGo: str(t.modelGo),
       modelUnlimited: str(t.modelUnlimited)
@@ -2166,17 +2163,11 @@
   }
 
   function policyShort(v) {
-    v = String(v || 'free_daily');
-    if (v === 'free_unlimited') return 'Free unlimited only';
-    if (v === 'paid') return 'Paid (Go)';
-    return 'Free daily only';
+    return String(v || 'free_daily').toLowerCase() === 'paid' ? 'Paid (Go)' : 'Free daily';
   }
   function policyLong(v) {
-    v = String(v || 'free_daily');
-    if (v === 'free_unlimited') return 'Free unlimited only (unlimited models; wins over free/paid)';
-    if (v === 'paid') return 'Paid (Go models only; blocked in free_only mode)';
-    if (v === 'normal') return 'Normal (free first, then Go; listens to quota/peak/holds)';
-    return 'Free daily only (free models; Go blocked until free resets)';
+    if (String(v || 'free_daily').toLowerCase() === 'paid') return 'Paid (Go models only; blocked in free_only mode)';
+    return 'Free daily (OpenCode free → Gemini free → NVIDIA free; stops when all free tiers are exhausted)';
   }
   function taskHtml(t, idxInAll, total) {
     var folder = t.folder || '';
@@ -2508,10 +2499,9 @@
     if (showAgent) populateAgentSelect($('#f-agent'), wantAgent, editing);
     $('#f-model').value = editing ? (task.model || '') : '';
     $('#f-session').value = editing ? (task.session || '') : '';
-    $('#f-model-policy').value = editing && ['free_daily','free_unlimited','paid'].indexOf(task.modelPolicy) >= 0 ? task.modelPolicy : 'free_daily';
+    $('#f-model-policy').value = editing && String(task.modelPolicy).toLowerCase() === 'paid' ? 'paid' : 'free_daily';
     $('#f-model-free').value = editing ? (task.modelFree || '') : '';
     $('#f-model-go').value = editing ? (task.modelGo || '') : '';
-    $('#f-model-unlimited').value = editing ? (task.modelUnlimited || '') : '';
     syncModelField();
     formImages = editing && Array.isArray(task.images) ? task.images.map(function (im) { return { name: im.name, src: im.src }; }) : [];
     $('#f-images').value = '';
@@ -2588,7 +2578,6 @@
       modelPolicy: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-policy').value : 'free_daily',
       modelFree: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-free').value.trim() : '',
       modelGo: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-go').value.trim() : '',
-      modelUnlimited: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-unlimited').value.trim() : '',
       updatedAt: nowLocal()
     };
     var existing = id ? findTask(id) : null;

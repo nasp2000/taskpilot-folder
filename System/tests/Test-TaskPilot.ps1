@@ -874,7 +874,7 @@ Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   $stDir = Join-Path $r "System/state/hermes"; [void](New-Item -ItemType Directory -Force -Path $stDir)
   Write-TestText (Join-Path $stDir "opencode_llms.md") ("# t`n## Free`n| Sel | # | Model | ID | Source |`n|---|---|---|---|---|`n| 1 | 1 | Free One | free-one | zen |`n| 2 | 2 | Gem One | gem-one | google |`n## Go`n| Sel | # | Model | ID | Incluidos | Entrada | Saida |`n|---|---|---|---|---|---|---|`n| 1 | 3 | Go One | go-one | 100 | 0.1 | 0.2 |`n")
   Write-TestText (Join-Path $stDir "nvidia_llms.json") '{"models":[{"id":"nvidia-one","sel":1}]}' 
-  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Policy task","folder":"X","request":"x","agent":"opencode","modelPolicy":"normal"}'))
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Policy task","folder":"X","request":"x","agent":"opencode"}'))
   $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T1")
   $qj = $q.StdOut | ConvertFrom-Json
   Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode/free-one") "qget selects OpenCode free model first"
@@ -889,7 +889,11 @@ Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   [void](Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "mark-limit", "-Verdict", "FREE_LIMIT", "-Model", "nvidia/nvidia-one", "-RetryMin", "30"))
   $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T1")
   $qj = $q.StdOut | ConvertFrom-Json
-  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode-go/go-one") "qget switches to OpenCode Go after free tiers exhausted"
+  Test-Ok ($q.ExitCode -ne 0 -and $qj.blocked -eq $true -and $qj.reason -match "free daily exhausted") "free daily stops after OpenCode/Google/NVIDIA free tiers are exhausted"
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Paid task","folder":"Y","request":"x","agent":"opencode","modelPolicy":"paid"}'))
+  $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T2")
+  $qj = $q.StdOut | ConvertFrom-Json
+  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode-go/go-one") "paid task uses OpenCode Go when explicitly requested"
   $el = (Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "eligible")).StdOut | ConvertFrom-Json
   Test-Ok (@($el.tasks).Count -ge 1) "eligible lists runnable task"
   $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "gate", "-GateAction", "acquire", "-Lane", "build", "-Id", "T1", "-ProcessId", [string]$PID)
