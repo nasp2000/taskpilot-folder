@@ -896,6 +896,36 @@ Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   Test-Ok ($res.ExitCode -eq 0 -and -not (Get-Content -Raw -LiteralPath (Join-Path $u "README.md")).Contains("stale local") -and (Test-Path -LiteralPath (Join-Path $u "Work/keep.txt")) -and $uh.Contains("Keep sync task") -and (Test-Path -LiteralPath (Join-Path $u "System/scripts/Sync-TaskPilot.ps1"))) "sync updates source while preserving target tasks and Work files"
 }
 
+Test-Run "MCP caller permissions (native)" {
+  $r = New-TempRoot
+  $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Copilot task","folder":"X","request":"x"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"OpenCode task","folder":"X","request":"x","agent":"opencode"}'))
+  $proc = Start-TestProcess $mcp @("-Root", $r, "-Mcp", "-AgentId", "opencode") $r
+  $lines = @(
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}',
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"taskpilot_list","arguments":{}}}',
+    '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"taskpilot_update","arguments":{"id":"T1","lastProgress":"hack"}}}',
+    '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"taskpilot_update","arguments":{"id":"T2","lastProgress":"ok"}}}',
+    '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"taskpilot_dispatch","arguments":{"id":"T2","agent":"opencode"}}}'
+  )
+  foreach ($l in $lines) { $proc.StandardInput.WriteLine($l) }
+  $proc.StandardInput.Close()
+  $outTask = $proc.StandardOutput.ReadToEndAsync()
+  if (-not $proc.WaitForExit(15000)) { Stop-TestProcess $proc }
+  $out = ""
+  try { if ($outTask.Wait(5000)) { $out = [string]$outTask.Result } } catch { }
+  $replies = @($out -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+  $names = @($replies[1].result.tools | ForEach-Object { $_.name })
+  Test-Ok ($replies.Count -eq 6 -and $names.Count -eq 6 -and $names -notcontains "taskpilot_dispatch" -and $names -notcontains "taskpilot_add") "caller permissions filter tools/list"
+  Test-Ok ($replies[2].result.isError -ne $true) "allowed board read succeeds under caller permissions"
+  Test-Ok ($replies[3].result.isError -eq $true -and ([string]$replies[3].result.content[0].text) -match "permission denied") "ownTasksOnly blocks updating another agent task"
+  Test-Ok ($replies[4].result.isError -ne $true) "ownTasksOnly allows updating own agent task"
+  Test-Ok ($replies[5].result.isError -eq $true -and ([string]$replies[5].result.content[0].text) -match "permission denied") "caller cannot use dispatch without permission"
+}
+
 Test-Run "Folder browser, backup/restore and history health (native)" {
   $r = New-TempRoot
   [void](New-Item -ItemType Directory -Force -Path (Join-Path $r "Work/Test"))

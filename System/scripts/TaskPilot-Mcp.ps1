@@ -22,7 +22,8 @@ param(
   [string]$Id = "",
   [string]$Json = "",
   [switch]$Config,
-  [string]$ConfigFormat = "mcpServers"
+  [string]$ConfigFormat = "mcpServers",
+  [string]$AgentId = ""
 )
 $ErrorActionPreference = "Stop"
 try {
@@ -41,6 +42,42 @@ if (-not (Test-Path -LiteralPath (Join-Path $Root "System/index.html") -PathType
 }
 
 $script:TaskPilotStatesList = @('NEW','STARTED','IN_PROGRESS','BLOCKED','REVIEW','DONE','REOPEN','CANCELLED')
+$script:McpAgentId = $AgentId
+if ([string]::IsNullOrWhiteSpace($script:McpAgentId)) {
+  if ($env:TASKPILOT_MCP_AGENT) { $script:McpAgentId = $env:TASKPILOT_MCP_AGENT }
+  elseif ($env:TASKPILOT_AGENT) { $script:McpAgentId = $env:TASKPILOT_AGENT }
+}
+$script:McpAgentId = ([string]$script:McpAgentId).Trim()
+
+function Test-TaskPilotToolPermission([string]$Name, [hashtable]$ArgsMap) {
+  if ([string]::IsNullOrWhiteSpace($script:McpAgentId)) { return $true }
+  $permFile = Join-Path (Join-Path $Root 'System') 'permissions.json'
+  if (-not (Test-Path -LiteralPath $permFile -PathType Leaf)) { throw ("permission denied: System/permissions.json missing for caller " + $script:McpAgentId) }
+  $permRoot = $null
+  try { $permRoot = Read-TaskPilotUtf8 $permFile | ConvertFrom-Json } catch { throw "permission denied: invalid System/permissions.json" }
+  $callers = Get-TaskPilotProp $permRoot 'callers' $null
+  $perm = $null
+  if ($null -ne $callers) {
+    foreach ($pr in $callers.PSObject.Properties) { if ($pr.Name -ieq $script:McpAgentId) { $perm = $pr.Value; break } }
+  }
+  if ($null -eq $perm) { throw ("permission denied: caller '" + $script:McpAgentId + "' is not configured") }
+  $tools = @(Get-TaskPilotProp $perm 'tools' @())
+  $allowed = $false
+  foreach ($t in $tools) { $ts = [string]$t; if ($ts -eq '*' -or $ts -ieq $Name) { $allowed = $true; break } }
+  if (-not $allowed) { throw ("permission denied: caller '" + $script:McpAgentId + "' cannot use " + $Name) }
+  $ownOnly = ConvertTo-TaskPilotBool (Get-TaskPilotProp $perm 'ownTasksOnly' $false)
+  if ($ownOnly -and @('taskpilot_claim','taskpilot_update','taskpilot_complete','taskpilot_block','taskpilot_approve','taskpilot_reject','taskpilot_dispatch') -contains $Name) {
+    $tid = Get-TaskPilotArgString $ArgsMap 'id'
+    if ($tid) {
+      $b = Read-TaskPilotBoard $Root
+      $task = Find-TaskPilotTask $b.Data $tid
+      if ($null -eq $task) { throw ('task not found: ' + $tid) }
+      $ta = [string](Get-TaskPilotProp $task 'agent' '')
+      if ($ta -ine $script:McpAgentId) { throw ("permission denied: task " + $tid + " belongs to agent " + $ta) }
+    }
+  }
+  return $true
+}
 
 function Get-TaskPilotArg([hashtable]$Map, [string]$Name, $Default = $null) {
   if ($null -ne $Map -and $Map.ContainsKey($Name)) {
@@ -306,6 +343,7 @@ function Invoke-TaskPilotOrchestration([string]$Command, [hashtable]$ArgsMap) {
 }
 
 function Invoke-TaskPilotTool([string]$Name, [hashtable]$ArgsMap) {
+  [void](Test-TaskPilotToolPermission $Name $ArgsMap)
   switch ($Name) {
     'taskpilot_list' { return (Invoke-TaskPilotList $Root $ArgsMap) }
     'taskpilot_get' { return (Invoke-TaskPilotGet $Root $ArgsMap) }
@@ -492,6 +530,9 @@ function Invoke-TaskPilotMcpServer {
   $stdout = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
   $stdout.AutoFlush = $true
   $tools = Get-TaskPilotToolDefinitions
+  if ($script:McpAgentId) {
+    $tools = @($tools | Where-Object { try { Test-TaskPilotToolPermission ([string]$_.name) @{}; $true } catch { $false } })
+  }
   $instructions = "TaskPilot board tools. Use taskpilot_claim before starting a NEW/REOPEN task, update checkpoint/lastProgress while working, and finish with taskpilot_complete (which moves to REVIEW instead of DONE when requiresReview=true). Use taskpilot_block when the user must provide something. Read System/AGENT.md for the full task rules."
   while ($true) {
     $line = $stdin.ReadLine()
@@ -568,6 +609,9 @@ function Invoke-TaskPilotMcpServer {
 if ($Config) {
   $isWin = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
   $mcpScript = Join-Path $PSScriptRoot "TaskPilot-Mcp.ps1"
+  $fmt = if ($ConfigFormat) { $ConfigFormat.Trim().ToLowerInvariant() } else { 'mcpservers' }
+  $callerId = ([string]$AgentId).Trim()
+  if (-not $callerId -and $fmt -eq 'opencode') { $callerId = 'opencode' }
   if ($isWin) { $exe = 'powershell.exe'; $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $mcpScript, '-Root', $Root, '-Mcp') }
   else {
     $exe = 'pwsh'
@@ -576,7 +620,7 @@ if ($Config) {
     elseif ($env:TASKPILOT_PWSH -and (Test-Path -LiteralPath $env:TASKPILOT_PWSH -PathType Leaf)) { $exe = $env:TASKPILOT_PWSH }
     $argsList = @('-NoProfile', '-File', $mcpScript, '-Root', $Root, '-Mcp')
   }
-  $fmt = if ($ConfigFormat) { $ConfigFormat.Trim().ToLowerInvariant() } else { 'mcpservers' }
+  if ($callerId) { $argsList += @('-AgentId', $callerId) }
   if ($fmt -eq 'opencode') {
     $out = [ordered]@{ mcp = [ordered]@{ taskpilot = [ordered]@{ type = 'local'; command = @($exe) + $argsList; enabled = $true } } }
   } elseif ($fmt -eq 'vscode') {

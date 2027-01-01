@@ -1,0 +1,17 @@
+{
+  "schema": "taskpilot.permissions.v1",
+  "callers": {
+    "copilot": {
+      "tools": ["taskpilot_list","taskpilot_get","taskpilot_claim","taskpilot_update","taskpilot_complete","taskpilot_block"],
+      "ownTasksOnly": true
+    },
+    "opencode": {
+      "tools": ["taskpilot_list","taskpilot_get","taskpilot_claim","taskpilot_update","taskpilot_complete","taskpilot_block"],
+      "ownTasksOnly": true
+    },
+    "hermes": {
+      "tools": ["*"],
+      "ownTasksOnly": false
+    }
+  }
+}

@@ -70,7 +70,7 @@ function Write-UpdateLog([string]$Line) {
 function Test-IsUpdateRel([string]$Rel) {
   $r = $Rel.Replace('\', '/')
   if ($r -eq 'System/index.html' -or $r -eq 'README.md' -or $r -eq 'CONTRIBUTING.md' -or $r -eq 'LICENSE' -or $r -eq '.gitignore' -or $r -eq '.gitattributes' -or $r -eq 'TaskPilot-Windows.vbs' -or $r -eq 'TaskPilot-Linux.sh') { return $true }
-  if ($r -eq 'System/task_templates.json' -or $r -eq 'System/task_templates.md' -or $r -eq 'System/agents.json' -or $r -eq 'System/runner.json') { return $true }
+  if ($r -eq 'System/task_templates.json' -or $r -eq 'System/task_templates.md' -or $r -eq 'System/agents.json' -or $r -eq 'System/runner.json' -or $r -eq 'System/permissions.json') { return $true }
   if ($r -match '^System/(AGENT|CLONE|DOCGEN|PILOT|PORTABILITY|README|SETUP|plan_3_weeks|prompts|prompt_start)\.md$') { return $true }
   if ($r -match '^System/(scripts|automations|Skills|pilot|tests|models)/') { return $true }
   return $false

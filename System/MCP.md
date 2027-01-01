@@ -5,7 +5,7 @@ TaskPilot exposes **one integration surface**: the stdio MCP server `System/scri
 ## Standard config generator
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System/scripts/TaskPilot-Mcp.ps1 -Root . -Config` (Windows)
 `pwsh -NoProfile -File System/scripts/TaskPilot-Mcp.ps1 -Root . -Config` (Linux/RPi)
-Options: `-ConfigFormat mcpServers` (default generic), `-ConfigFormat opencode`, `-ConfigFormat vscode`.
+Options: `-ConfigFormat mcpServers` (default generic), `-ConfigFormat opencode`, `-ConfigFormat vscode`; `-AgentId <caller>` enables `System/permissions.json` (OpenCode config uses `opencode` automatically).
 Wrappers: `System/scripts/TaskPilot-Mcp.cmd` (Windows) and `System/scripts/TaskPilot-Mcp.sh` (Linux/RPi) start the same stdio server from any cwd.
 
 ## Generic stdio config (`mcpServers`)
