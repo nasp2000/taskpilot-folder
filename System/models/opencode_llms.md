@@ -82,15 +82,15 @@ _Fontes: https://opencode.ai/docs/pt-br/zen/ (+ Go). `big-pickle` incluído._
 
 | Sel | # | Model | ID | Fonte | Usage 30d | tok/msg | Nota |
 |---|---|---|---|---|---|---|---|
-| - | 1 | Big Pickle | big-pickle | zen | 1101 | 3582 | temporary |
+| 4 | 1 | Big Pickle | big-pickle | zen | 1101 | 3582 | temporary |
 | - | 2 | Crux-Alpha Free | crux-alpha-free | zen | - | - | temporary |
-| - | 3 | DeepSeek V4.1 Flash 1214 Free | deepseek-v4.1-flash-free | zen | 1454 | 6624 | temporary |
+| 1 | 3 | DeepSeek V4.1 Flash 1214 Free | deepseek-v4.1-flash-free | zen | 1454 | 6624 | temporary |
 | - | 4 | Flint 1.1 Free | flint-v1.1-free | zen | - | - | temporary |
 | - | 5 | Gemini 2.5 Flash | gemini-2.5-flash | google | - | - | fast · free Google |
 | - | 6 | Gemini 2.5 Flash Lite | gemini-2.5-flash-lite | google | - | - | mais fast, more requests/day · free Google |
-| - | 7 | Gemini 3.8 Flash | gemini-3.8-flash | google | 4 | - | fast · free Google |
+| 2 | 7 | Gemini 3.8 Flash | gemini-3.8-flash | google | 4 | - | fast · free Google |
 | - | 8 | Gemini Flash Latest | gemini-flash-latest | google | - | - | fast · free Google |
-| - | 9 | Gemini Flash Lite Latest | gemini-flash-lite-latest | google | 287 | 31409 | mais fast, more requests/day · free Google |
+| 3 | 9 | Gemini Flash Lite Latest | gemini-flash-lite-latest | google | 287 | 31409 | mais fast, more requests/day · free Google |
 | - | 10 | Gemini Pro Latest | gemini-pro-latest | google | - | - | mais lento, menos pedidos/dia · free Google |
 | - | 11 | Hy4.1 flash Free | hy4-flash-free | zen | - | - | temporary |
 | - | 12 | Iceman Contributor Free | iceman-contributor-free | go | - | - |  |
