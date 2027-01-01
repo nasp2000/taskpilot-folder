@@ -930,6 +930,7 @@
   <div class="folders-wrap">
     <div class="folders-bar">
       <button type="button" class="btn sm" id="folders-up" title="Go to parent folder">↑ Up</button>
+      <button type="button" class="btn sm primary" id="folders-download" title="Download the current folder as a ZIP file">Download ZIP</button>
       <span class="folders-path" id="folders-path"></span>
     </div>
     <div class="folders-list" id="folders-list"></div>
@@ -3295,6 +3296,7 @@
   $('#btn-open-done').addEventListener('click', function () { openFolderBrowser('done'); });
   $('#folders-x').addEventListener('click', function () { $('#folders-dlg').close(); });
   $('#folders-up').addEventListener('click', function () { loadFolder(folderState.kind, folderState.parent); });
+  $('#folders-download').addEventListener('click', function () { downloadFolderZip(folderState.kind, folderState.path); });
   async function downloadFolderFile(path, name) {
     try {
       var res = await fetch('/api/folder-file', { method: 'POST', headers: { 'X-TaskPilot': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: folderState.kind, path: path }) });
@@ -3765,6 +3767,7 @@
       $('#folders-title').textContent = (r.data.kind === 'work' ? 'Work' : 'Done') + ' folder';
       $('#folders-path').textContent = (r.data.kind === 'work' ? 'Work' : 'Done') + (r.data.path ? '/' + r.data.path : '/');
       $('#folders-up').disabled = !r.data.path;
+      $('#folders-download').disabled = !r.data.exists;
       var list = $('#folders-list'); var entries = Array.isArray(r.data.entries) ? r.data.entries : [];
       if (!r.data.exists) { list.innerHTML = '<div class="empty">Folder does not exist yet.</div>'; return; }
       if (!entries.length) { list.innerHTML = '<div class="empty">Empty folder.</div>'; return; }
