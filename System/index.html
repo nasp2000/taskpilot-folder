@@ -215,6 +215,7 @@
   .warnings .ic { width: 17px; height: 17px; margin-top: 2px; color: #8a5a00; }
   .warnings ul { margin: 4px 0 0; padding-left: 18px; }
   .warnings li { margin: 2px 0; }
+  #web-setup-notice .btn { margin-left: 6px; vertical-align: middle; }
 
   .list { display: grid; gap: 6px; }
 
@@ -597,6 +598,10 @@
     </div>
   </div>
 
+  <div id="web-setup-notice" class="warnings hidden" role="status">
+    <svg class="ic" aria-hidden="true"><use href="#i-warn"></use></svg>
+    <div><strong>Web login is not set.</strong> Set the web user and password in Settings to protect this page on the local network. <button type="button" class="btn sm primary" id="btn-web-setup">Open Settings</button></div>
+  </div>
   <div id="warnings" class="warnings hidden" role="alert"></div>
 
   <section id="list" class="list" aria-live="polite"></section>
@@ -851,7 +856,9 @@
         <input id="s-web-user" type="text" autocomplete="username" maxlength="120" placeholder="set on first use">
         <label for="s-web-pass">Web page password</label>
         <input id="s-web-pass" type="password" autocomplete="new-password" maxlength="200" placeholder="set on first use">
-        <span class="hint">Leave both empty for open local access; set both on first use to require HTTP Basic login. Only a SHA-256 hash is stored.</span>
+        <label for="s-web-pass2">Confirm web page password</label>
+        <input id="s-web-pass2" type="password" autocomplete="new-password" maxlength="200" placeholder="repeat password">
+        <span class="hint">Enter the same password twice. Leave user and both password fields empty for open local access; set them on first use to require HTTP Basic login. Only a SHA-256 hash is stored.</span>
       </div>
       <label class="check-row" for="s-agents"><input id="s-agents" type="checkbox"> Enable execution agent selection <span class="hint">(optional)</span></label>
       <div id="s-agent-opts" class="sched-grid hidden">
@@ -2308,11 +2315,20 @@
     el.classList.remove('hidden');
   }
 
+  function renderWebSetupNotice() {
+    var el = $('#web-setup-notice');
+    if (!el) return;
+    var au = (DATA.settings && DATA.settings.automation) || {};
+    var show = !!(typeof bridgeMode !== 'undefined' && bridgeMode && typeof bridgeNetwork !== 'undefined' && bridgeNetwork && au.web === true && !au.webPassHash);
+    el.classList.toggle('hidden', !show);
+  }
+
   function renderAll() {
     renderSchedule();
     renderAgentPanel();
     renderTabs();
     renderWarnings();
+    renderWebSetupNotice();
     renderList();
     toolbarEl.classList.toggle('hidden', DATA.tasks.length === 0);
     var completedCount = DATA.tasks.filter(function (t) { return t.state === 'DONE' || t.state === 'CANCELLED'; }).length;
@@ -2711,6 +2727,11 @@
   $('#btn-agent-pause').addEventListener('click', toggleRunnerPause);
   $('#btn-agent-stop').addEventListener('click', cancelRunningAgent);
   setInterval(refreshAgentStatus, 4000);
+  var webSetupBtn = $('#btn-web-setup');
+  if (webSetupBtn) webSetupBtn.addEventListener('click', function () {
+    var sb = $('#btn-schedule');
+    if (sb) sb.click();
+  });
   $('#btn-schedule').addEventListener('click', function () {
     $('#s-theme').value = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
     $('#s-mode').value = DATA.settings.schedule.mode;
@@ -2724,7 +2745,9 @@
     $('#s-web').checked = auSet.web === true;
     $('#s-web-user').value = auSet.webUser || '';
     $('#s-web-pass').value = '';
+    $('#s-web-pass2').value = '';
     $('#s-web-pass').placeholder = (auSet.webPassHash ? 'leave blank to keep current password' : 'set on first use');
+    $('#s-web-pass2').placeholder = (auSet.webPassHash ? 'leave blank to keep current password' : 'repeat password');
     syncWebAuthUI();
     $('#s-awake').checked = auSet.keepAwake !== false;
     $('#s-autopaste').checked = auSet.autoPaste !== false;
@@ -2790,12 +2813,16 @@
     var webWanted = $('#s-web').checked;
     var webUserVal = $('#s-web-user').value.trim();
     var webPassVal = $('#s-web-pass').value;
+    var webPass2Val = $('#s-web-pass2').value;
     var webHashVal = prevAu.webPassHash || '';
     if (webWanted) {
       if (/["\\]/.test(webUserVal)) { toast('Web page user must not contain quotes or backslashes.'); return; }
       if (webPassVal) {
         if (!webUserVal) { toast('Web page user is required when setting a password.'); return; }
+        if (webPassVal !== webPass2Val) { toast('Web page passwords do not match.'); $('#s-web-pass2').focus(); return; }
         webHashVal = sha256Hex(webUserVal + ':' + webPassVal);
+      } else if (webPass2Val) {
+        toast('Web page passwords do not match.'); $('#s-web-pass').focus(); return;
       } else if (!webUserVal) {
         webHashVal = '';
       } else if (!webHashVal || prevAu.webUser !== webUserVal) {
@@ -3800,10 +3827,7 @@
       loadGoUsage();
       if (bridgeNetwork) {
         applyHostUI();
-        if (DATA.settings.automation && DATA.settings.automation.web === true && !DATA.settings.automation.webPassHash) {
-          var setupBtn = $('#btn-schedule');
-          if (setupBtn) setupBtn.click();
-        }
+        renderWebSetupNotice();
       } else {
         await refreshBridgeStatus();
         await ensureAutomationApplied();
