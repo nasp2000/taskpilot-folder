@@ -721,6 +721,18 @@ function Start-TaskPilotRunnerBackground([string]$RootPath, [string]$TaskId = ""
   if ($Chain) { $argsList += @('-Chain') }
   return (Start-TaskPilotDetached $ps $argsList $RootPath)
 }
+function Get-TaskPilotCopilotFollowStatePath([string]$RootPath) {
+  return (Join-Path (Join-Path (Join-Path $RootPath 'System') 'state') 'copilot-follow.json')
+}
+function Start-TaskPilotCopilotFollowBackground([string]$RootPath, [string]$TaskId) {
+  $script = Join-Path (Join-Path (Join-Path $RootPath 'System') 'scripts') 'TaskPilot-CopilotFollow.ps1'
+  if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw 'TaskPilot-CopilotFollow.ps1 not found' }
+  $ps = Get-TaskPilotPowerShellCommand
+  $argsList = @()
+  if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $argsList += '-ExecutionPolicy'; $argsList += 'Bypass' }
+  $argsList += @('-NoProfile', '-File', $script, '-Root', $RootPath, '-TaskId', $TaskId)
+  return (Start-TaskPilotDetached $ps $argsList $RootPath)
+}
 function Get-TaskPilotAgentModels([string]$RootPath, [string]$AgentId) {
   $agent = Get-TaskPilotAgent $RootPath $AgentId
   if ($null -eq $agent) { throw ("agent not found: " + $AgentId) }

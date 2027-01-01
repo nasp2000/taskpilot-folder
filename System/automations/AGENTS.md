@@ -12,8 +12,8 @@ TaskPilot core needs no external agent: the existing watcher handles Copilot tas
 
 | Agent | `platforms` | Kind | Behaviour |
 |---|---|---|---|
-| `copilot` | `windows` | `copilot` | Existing Microsoft 365 Copilot watcher prompt/auto-paste flow. |
-| `opencode` | `windows`, `linux` | `cli` | Runs `opencode run` per task via `TaskPilot-Runner.ps1` (no shell). |
+| `copilot` | `windows` | `copilot` | Browser M365 Copilot prompt/auto-paste flow (Windows Task Scheduler 20-min wake, wait up to 180 s for task start, detached follow-up pulls next on close). |
+| `opencode` | `windows`, `linux` | `cli` | Runs `opencode run` per task via `TaskPilot-Runner.ps1` detached `-Chain` (no shell). |
 
 On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Windows-only in the default registry); on
 **Windows** it lists Copilot and OpenCode. To add another service/agent, add an entry to `agents.json` with `id`, `name`,
@@ -26,11 +26,12 @@ On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Window
 2. In **New request / Rewrite**, select the agent (and optional model for CLI agents; empty = CLI default). Tasks store
    `agent` and `model` in the JSON board; legacy tasks without `agent` behave as Copilot.
 3. Copilot tasks are processed by `TaskPilot-Watch.ps1` (non-Copilot tasks are skipped by the Copilot watcher).
+   The watcher wakes every 20 min, pastes the prompt, waits up to 180 s for the task to start (board change), then spawns `TaskPilot-CopilotFollow.ps1` (detached). The follow-up waits for the task to close and immediately runs one watcher scan to launch the next runnable Copilot task (same 20-min/one-slot flow; covers tasks, Work drop-ins and Example/learning prompts; continuity via checkpoint/`lastProgress` in the browser chat; no session ID/token/cost/model rotation).
    CLI-agent tasks are processed by `System/scripts/TaskPilot-Runner.ps1`:
-   - automatically when the watcher runs (`TaskPilot-Watch.ps1` invokes `-Once` only if a runnable CLI-agent task exists);
+   - automatically when the watcher runs (`TaskPilot-Watch.ps1` launches a detached `-Once -Chain` only if a runnable CLI-agent task exists and no fresh active CLI task; waits up to 180 s for start);
    - manually: `pwsh -NoProfile -File System/scripts/TaskPilot-Runner.ps1 -Root <root> -Once [-DryRun]`
      (Windows: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System\scripts\TaskPilot-Runner.ps1 ...`);
-   - continuous: `-Loop -IntervalSeconds 60`; optional task `-TaskId T1`, `-AgentId opencode`, `-TimeoutSeconds`.
+   - optional task `-TaskId T1`, `-AgentId opencode`, `-TimeoutSeconds`; the chain stops when no runnable task remains and immediately pulls the next one after each close.
 4. The runner claims the task (`STARTED`, attempts++, claimedAt), launches the CLI in the folder root, writes
    `System/logs/runs/T<n>-YYYYMMDD-HHMMSS.log`, updates the board (`DONE`/`REVIEW`/`BLOCKED`), syncs
    `Done/<folder>/T<n>.handover.md`, and records `System/logs/runner.log` + `System/state/runner-state.json` (gitignored).
@@ -45,8 +46,8 @@ On **Linux/Raspberry Pi** the UI selector lists only OpenCode (Copilot is Window
    (`enabled`, `start`/`end` `HH:mm`, `weekdays` `Mon..Sun`, `skipDuringPeak`, `blockedModelPatterns` wildcard model
    patterns). Held tasks stay `NEW`/`REOPEN`; runner state becomes `HOLD` with `holdReason` (shown in the Agents panel);
    explicit `-TaskId` also respects policy.
-7. Parallelism: CLI runner respects `settings.parallelism` (1–4; UI 1/2); compatible tasks (different/non-nested folders, no shared `tools`) run in concurrent worker processes (`-TaskId ... -Worker`), others wait in later batches. Policy holds/daily limits still apply per task.
-8. Service: enable **Run CLI agent runner continuously** in Settings (or `Install-TaskPilotScheduler.ps1 -Runner -RunnerOnly`; `-NoRunner` removes) to install hidden systemd user `taskpilot-runner.service` (Linux/RPi) or Task Scheduler `TaskPilot-Runner` (Windows, logon, every 60s `-Loop`). Without it, watcher invokes `-Once` on its schedule and the panel can run now. Status reports `RunnerInstalled=true`.
+7. Parallelism: CLI runner (and `taskpilot_launch`) respects `settings.parallelism` (1–4; UI 1/2); compatible tasks (different/non-nested folders, no shared `tools`) may run concurrently, others wait. The browser Copilot agent remains one prompt at a time in its single browser chat; no session ID/token/cost/model rotation applies to Copilot. Policy holds/daily limits still apply per CLI task.
+8. Service: one 20-min supervisor only — `Install-TaskPilotScheduler.ps1` installs the watcher schedule (Task Scheduler on Windows, cron on Linux/RPi). The optional continuous runner service (`taskpilot-runner.service` / Task Scheduler `TaskPilot-Runner` 60s loop) was removed from Settings; `Install-TaskPilotScheduler.ps1 -RunnerOnly -Runner` remains an explicit manual option. Status reports `RunnerInstalled` when present.
 9. Control: panel **Pause/Resume** (`POST /api/agent-pause` `{paused:true|false}` → `System/state/runner-paused.txt`, runner
    reports `HOLD`/`paused by user`) and **Stop running** (`POST /api/agent-cancel` `{taskId:"T1"}` → kills that task's
    CLI process and returns it to `REOPEN` with log). `GET /api/agent-status` includes `paused`.

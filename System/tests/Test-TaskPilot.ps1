@@ -541,6 +541,60 @@ $dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirector
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "System/state/last-trigger-prompt.txt"))) "OpenCode-only task does not trigger Copilot prompt"
 }
 
+Test-Run "Copilot follow-up pulls next task immediately on close" {
+  $r = New-TempRoot
+  $stub = Join-Path $r "System/scripts/TaskPilot-Watch.ps1"
+  Write-TestText $stub @'
+param([string]$Root="",[switch]$Once,[switch]$WaitScan)
+$m = Join-Path $Root "Done/copilot-next.txt"
+[System.IO.File]::WriteAllText($m, "next-triggered")
+exit 0
+'@
+  $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Copilot probe","folder":"Excel","request":"x","agent":"copilot"}'))
+  $fp = $null
+  try {
+    $fp = Start-TaskPilotCopilotFollowBackground $r "T1"
+    Start-Sleep -Seconds 2
+    $premature = Test-Path -LiteralPath (Join-Path $r "Done/copilot-next.txt")
+    [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T1", "-Json", '{"state":"STARTED","claimedAt":"2027-01-01 20:00"}'))
+    Start-Sleep -Seconds 2
+    $premature2 = Test-Path -LiteralPath (Join-Path $r "Done/copilot-next.txt")
+    [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T1", "-Json", '{"state":"DONE"}'))
+    $marked = $false
+    for ($i = 0; $i -lt 30; $i++) {
+      if (Test-Path -LiteralPath (Join-Path $r "Done/copilot-next.txt")) { $marked = $true; break }
+      Start-Sleep -Milliseconds 500
+    }
+    Test-Ok ($null -ne $fp -and (-not $premature) -and (-not $premature2) -and $marked) "copilot follow-up waits for NEW->STARTED, then triggers next watch scan on close"
+  } finally {
+    if ($null -ne $fp) {
+      try { if (-not $fp.HasExited) { $fp.Kill() } } catch { }
+      try { $fp.Dispose() } catch { }
+    }
+  }
+}
+
+Test-Run "Watcher treats request.txt alone in Work folder as drop-in input" {
+  $r = New-TempRoot
+  $wdir = Join-Path $r "Work/Excel"
+  [void](New-Item -ItemType Directory -Path $wdir -Force)
+  $req = Join-Path $wdir "request.txt"
+  Write-TestText $req "Process this request."
+  $old = (Get-Date).AddMinutes(-30)
+  (Get-Item -LiteralPath $req).LastWriteTime = $old
+  try { (Get-Item -LiteralPath $req).CreationTime = $old } catch { }
+  $watch = Join-Path $r "System/scripts/TaskPilot-Watch.ps1"
+  $res = Invoke-TestScript $watch @("-Root", $r, "-Once", "-DryRun", "-NoOpen")
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "Excel/request\.txt" -and $res.StdOut -match "workFiles=1") "request-only folder is pending drop-in work"
+  $inp = Join-Path $wdir "input.txt"
+  Write-TestText $inp "Input data."
+  (Get-Item -LiteralPath $inp).LastWriteTime = $old
+  try { (Get-Item -LiteralPath $inp).CreationTime = $old } catch { }
+  $res2 = Invoke-TestScript $watch @("-Root", $r, "-Once", "-DryRun", "-NoOpen")
+  Test-Ok ($res2.ExitCode -eq 0 -and $res2.StdOut -notmatch "Excel/request\.txt" -and $res2.StdOut -match "Excel/input\.txt") "request.txt beside normal inputs stays metadata only"
+}
+
 Test-Run "Web server auth, save/conflict and agent endpoints (fake CLI)" {
   $r = New-TempRoot
   $oldXdg = $env:XDG_CONFIG_HOME
