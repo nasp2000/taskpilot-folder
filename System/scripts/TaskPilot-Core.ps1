@@ -104,6 +104,21 @@ function ConvertTo-TaskPilotBlock($Data) {
   # Keep the JSON safe inside the HTML <script> element.
   return ($json -replace '<', '\u003c')
 }
+function Test-TaskPilotActiveClaim([string]$Root, $Task) {
+  $state = [string](Get-TaskPilotProp $Task 'state' '')
+  if (@('STARTED','IN_PROGRESS') -notcontains $state) { return $false }
+  $claimed = [string](Get-TaskPilotProp $Task 'claimedAt' '')
+  if ([string]::IsNullOrWhiteSpace($claimed)) { return $false }
+  $dt = [datetime]::MinValue
+  $ok = [datetime]::TryParseExact($claimed.Trim(), 'yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$dt)
+  if (-not $ok) { $ok = [datetime]::TryParse($claimed.Trim(), [ref]$dt) }
+  if (-not $ok) { return $false }
+  $stale = 60
+  try { $b = Read-TaskPilotBoard $Root; $stale = [int](Get-TaskPilotProp $b.Data.settings 'staleMinutes' 60) } catch { }
+  if ($stale -lt 1) { $stale = 60 }
+  return (((Get-Date) - $dt).TotalMinutes -lt $stale)
+}
+
 function Test-TaskPilotBoardIntegrity($Data) {
   if ($null -eq $Data) { throw 'board integrity: empty task data' }
   $tasksProp = $Data.PSObject.Properties['tasks']

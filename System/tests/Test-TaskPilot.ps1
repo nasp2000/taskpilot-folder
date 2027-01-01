@@ -173,6 +173,11 @@ Test-Run "CLI board, review gate, handover and agents/model" {
   Test-Ok ($allRejected -and $t1After.agent -eq "opencode" -and $t1After.model -eq "provider/model-a" -and $t1After.folder -eq "Excel") "MCP update rejects protected fields (agent/model/folder/priority/session/modelPolicy)"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "claim", "-Id", "T1")
   Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).task.state -eq "STARTED" -and ($res.StdOut | ConvertFrom-Json).task.attempts -eq 1) "CLI claim sets STARTED/attempts"
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "claim", "-Id", "T1")
+  Test-Ok ($res.ExitCode -ne 0 -and ($res.StdErr + $res.StdOut) -match "active claim") "CLI claim rejects a second active claimant"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T1", "-Json", '{"claimedAt":"2000-01-01 00:00"}'))
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "claim", "-Id", "T1")
+  Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).task.state -eq "STARTED" -and ($res.StdOut | ConvertFrom-Json).task.attempts -eq 2) "CLI claim recovers a stale claim"
   $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "complete", "-Id", "T1", "-Json", '{"output":"Excel/T1_out.md","lastProgress":"done"}')
   Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).task.state -eq "REVIEW") "CLI complete requiresReview -> REVIEW"
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "Done/Excel/T1.handover.md"))) "no handover before approval"

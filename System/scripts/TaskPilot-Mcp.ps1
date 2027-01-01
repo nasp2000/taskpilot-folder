@@ -123,6 +123,9 @@ $script:MutatorClaim = {
   if (@('NEW','REOPEN','STARTED','IN_PROGRESS') -notcontains $state) {
     throw ('task ' + [string]$task.id + ' cannot be claimed from state ' + $state)
   }
+  if (Test-TaskPilotActiveClaim $Root $task) {
+    throw ('task ' + [string]$task.id + ' already has an active claim since ' + [string](Get-TaskPilotProp $task 'claimedAt' '')) 
+  }
   $now = Get-TaskPilotNowText
   Set-TaskPilotProp $task 'state' 'STARTED'
   Set-TaskPilotProp $task 'attempts' ([Math]::Max(0, [int](Get-TaskPilotProp $task 'attempts' 0)) + 1)
@@ -350,7 +353,7 @@ function Get-TaskPilotToolDefinitions {
     }
     [ordered]@{
       name = 'taskpilot_claim'
-      description = 'Claim a NEW/REOPEN task (or resume STARTED/IN_PROGRESS): sets STARTED, increments attempts, updates claimedAt, checkpointReady=false.'
+      description = 'Claim a NEW/REOPEN task (or recover a stale STARTED/IN_PROGRESS claim): sets STARTED, increments attempts, updates claimedAt, checkpointReady=false. Rejects another active claim.'
       inputSchema = [ordered]@{
         type = 'object'
         properties = [ordered]@{ id = [ordered]@{ type = 'string'; description = 'Task id, e.g. T1.' } }
