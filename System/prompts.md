@@ -15,6 +15,6 @@ Starting points; templates in `System/index.html` (`System/task_templates.md`) c
 - **Docs/slides:** reports `System/templates/Technical_Report.docx`, procedures `Procedure.docx`, decks `Machine_Deck.pptx`; outputs `Done/<folder>/T<n>_*`; no placeholders; list sources.
 - **Code:** PowerShell 5.1 script + README in `Done/<folder>/T<n>_<slug>/`; state untested parts.
 - **Reopen:** **Reopen** on DONE/BLOCKED/CANCELLED (or state `REOPEN`) + `reopenNote`, then queue prompt; not listed → restore `System/Archive/T<n>.json` same ID. **Delete** only unstarted `NEW`; **Rewrite** edits title/request/fields/criteria/state.
-- **Teams:** `Reply to <requester> in Teams: task T<n> is DONE — <summary>; files: Done/<path>.` or `BLOCKED — exact question: <missing>`.
+- **Summary:** return a short DONE/BLOCKED message (`T<n>`, summary, `Done/<path>` or exact missing question); external delivery is handled by the agent/orchestrator.
 - **Audit:** per `System/AGENT.md` + `System/audits/README.md`; `System/audits/audit-YYYY-Www.md`, update `System/state/maintenance-state.json`, Runs row `Audit` + log; propose only.
 - **Images:** `task.images` + `Work/<folder>/photo.jpg` → `Done/<folder>/T<n>_<slug>.docx` (decompress to `System/Temp/images/T<n>/`); `Example/` `diagram.png` rebuild; cannot view → `BLOCKED — missing: "Cannot view image <name>; need vision-capable runtime or OCR result."`

@@ -1,11 +1,11 @@
 # Minimum pilot (do this first)
 
-Prove the loop on one small board task and one drop-in before widening. **Parallelism 1**, scheduled detector (Flow B **or** local Windows watcher), browser may stay closed. Fixtures `System/pilot/` (not in `Work/`).
+Prove the loop on one small board task and one drop-in before widening. **Parallelism 1**, scheduled detector (local Windows Task Scheduler or Linux cron/systemd watcher), browser may stay closed. Fixtures `System/pilot/` (not in `Work/`).
 
 ## Preconditions
 
 - Company OneDrive/SharePoint synced to Windows PC (or open in tenant); Copilot **write** actions for `Done/`, `System/Archive/`, `System/state/`, `System/database/TaskPilot_Database.xlsx`, `System/logs/execution.md`, `System/instructions/`, `System/Skills/`, `System/index.html`.
-- Detector ready: Flow B (`POWER_AUTOMATE.md`) **or** `System/scripts/TaskPilot-Watch.ps1` (`WINDOWS_WATCHER.md`; `-Once -DryRun` first); close any `System/index.html` tab.
+- Detector ready: `System/scripts/TaskPilot-Watch.ps1` (`WINDOWS_WATCHER.md`; `-Once -DryRun` first); close any `System/index.html` tab.
 
 ## Test 1 — board task (T1)
 
@@ -17,7 +17,7 @@ Prove the loop on one small board task and one drop-in before widening. **Parall
 ## Test 2 — drop-in (T2)
 
 1. Copy `System/pilot/dropin/measurements.csv` + `request.txt` → `Work/Excel/` (not `Example/`).
-2. Trigger: Flow B vs `work-ledger.json`; watcher `TaskPilot-Watch.ps1 -Once -DryRun` → `waiting for 2 Work file(s) to settle (15 min in Work) - no pending work`; start after **15 min**; then `-Once` lists pending.
+2. Trigger: watcher compares `Work/` vs `work-ledger.json`; `TaskPilot-Watch.ps1 -Once -DryRun` → `waiting for 2 Work file(s) to settle (15 min in Work) - no pending work`; start after **15 min**; then `-Once` lists pending.
 3. Expect T2 (`Excel`, request from `request.txt`, tools incl. Excel/Word) → `DONE`; `T2_measurements_summary.docx` count 10, mean 12.91, min 12.4, max 13.2, formulas/assumptions; ledger `Excel/measurements.csv` (`DONE`, size, modified, outputs) + `machines.csv` if logged; `request.txt` not in `Done/`/ledger; `Archive/T2.json`; DB+log.
 4. Trigger again → silent/no pending; no duplicates.
 
@@ -40,4 +40,4 @@ Prove the loop on one small board task and one drop-in before widening. **Parall
 ## Test 5 — validation / stop
 
 `System/index.html` JSON parses; templates/settings unchanged; `Done/` mirrors `Work/`; `Example/`/`request.*` never copied; each example folder has current `instructions.md` + `learning.json`; skills independent. Tick `setup-status.md` with date/evidence.
-If Test 1/2 fails on writes, fix action/connector (or Flow writes for agent). Do not enable `parallelism: 2`, Teams multi-user, Microsoft Lists or FreePlots MCP until Tests 1–3 pass. Record failures in `System/setup-status.md` with error/workaround.
+If Test 1/2 fails on writes, fix the writer/permissions. Do not enable `parallelism: 2` or optional FreePlots MCP until Tests 1–3 pass. Record failures in `System/setup-status.md` with error/workaround.

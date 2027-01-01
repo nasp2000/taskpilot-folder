@@ -15,7 +15,7 @@ Per `settings.maintenance: {enabled, days, time}` (`System/index.html` → **Cop
 5. Records: gaps in `System/Archive/T<n>.json`, `System/Archive/index-snapshots/`, `Runs`/`Deliverables`/`Instructions`/`Skills`, `System/logs/execution.md`; missing `archivedAt`; DB/log mismatch.
 6. Tools/skills: FreePlots MCP failures, conflicts/blocks, stale/missing skills, unwritten learnings.
 7. Security: suspicious-content blocks, secret exposure, unusual access/notifications.
-8. Automation: narrow schedules, `everyMinutes`/credits, conflicts, stale timeout, watcher/flow logs, Teams notifications.
+8. Automation: narrow schedules, `everyMinutes`/credits, conflicts, stale timeout, watcher logs and external notification settings.
 
 ## Report format
 ```markdown
@@ -35,11 +35,11 @@ Per `settings.maintenance: {enabled, days, time}` (`System/index.html` → **Cop
 ## Actions taken
 - (only safe/housekeeping: state file updated, Skills updated, DB Runs row added, log line; no rule/settings changes)
 ```
-Rules: audit never changes `System/AGENT.md`, settings, automations, templates, folder instructions or deletes files; only proposes. Append `Runs` Action `Audit` (Task `maintenance` or `-`) + `System/logs/execution.md` line (`folder maintenance`). `notifyTeams` → short Teams summary (or flow reply).
+Rules: audit never changes `System/AGENT.md`, settings, automations, templates, folder instructions or deletes files; only proposes. Append `Runs` Action `Audit` (Task `maintenance` or `-`) + `System/logs/execution.md` line (`folder maintenance`).
 
 ## Paths and steps
 Report `System/audits/audit-YYYY-Www.md`; index `System/audits/INDEX.md` (one row/audit); proposals `System/audits/FOLLOW-UP.md`; state `System/state/maintenance-state.json` (`lastAuditDate`, `lastAuditWeek`, `lastAuditReport`, `openFollowUps`, `updated`); archived logs `System/logs/archive/execution-YYYY-MM.md`, `watch-YYYY-MM.log`; old snapshots `System/Archive/state-snapshots/YYYY-MM/`.
-Steps: (1) report; (2) `INDEX.md` row; (3) `FOLLOW-UP.md` `Open` (`P-YYYY-Www-N`), refresh earlier; (4) `maintenance-state.json`; (5) `Runs` `Audit` + log line; (6) Teams summary if `notifyTeams`.
+Steps: (1) report; (2) `INDEX.md` row; (3) `FOLLOW-UP.md` `Open` (`P-YYYY-Www-N`), refresh earlier; (4) `maintenance-state.json`; (5) `Runs` `Audit` + log line.
 
 ## Size control
 Thresholds (`System/scripts/Maintain-TaskPilot.ps1 -DryRun` / Windows watcher):

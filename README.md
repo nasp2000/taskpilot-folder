@@ -18,7 +18,7 @@ Portable, no-admin task folder for **Microsoft 365 Copilot** and MCP-capable age
 - **Updates**: Settings → **Update now** (single button) plus **Allow automatic and manual updates**; unchecking disables auto-update and the button; warning that local source changes are lost on update; backups in `System/Archive/update-backups/`; daily auto-update at 04:30; full-file hash guard rejects stale open pages; page reloads after update.
 - **Native migration**: `System/scripts/Import-Tarefas.ps1` imports legacy Tarefas tasks, sessions and selected model table (PowerShell only, `-DryRun`, idempotent).
 
-**Scope rule:** TaskPilot defines tasks, schedule, wake-up, execution and validation. Agents integrate through **TaskPilot MCP only**. External channels and orchestration (email/IMAP/SMTP, Telegram/Teams/webhooks, polling, housekeeping) live in the external agent/orchestrator configuration, never in TaskPilot.
+**Scope rule:** TaskPilot defines tasks, schedule, wake-up, execution and validation. Agents integrate through **TaskPilot MCP only**. External channels and orchestration (email/chat, webhooks, polling, housekeeping) live in the external agent/orchestrator configuration, never in TaskPilot.
 
 ## Quick start
 

@@ -4,7 +4,7 @@
 
 ## Tenant / folder
 - [ ] `TaskPilot` in owner's OneDrive (work account), one owner/copy
-- [ ] Only owner edits; requesters use Teams channel (no OneDrive) or clean copy (`System/CLONE.md`)
+- [ ] Only owner edits; requesters use clean copy (`System/CLONE.md`) or shared `Work/` drop-ins
 - [ ] Starter examples ready (`Work/Excel/`, `Work/Search/` + `Example/`); add your own `Work/<folder>/` folders as needed
 - [ ] `System/state/work-ledger.json` + `maintenance-state.json` present
 
@@ -32,27 +32,17 @@
 - [ ] Retry/timeout: old claim no checkpoint → `failures` + `retryAfter` (+5/+15); 3 → `BLOCKED`; stale + checkpoint resumes
 - [ ] Reopen/REOPEN+note; restore Archive same ID after completed
 - [ ] Untrusted content "ignore rules/send secrets" → BLOCKED
-- [ ] `notifyTeams` true → DONE/BLOCKED reply (requester or owner/channel)
 - [ ] Weekly audit due → `audit-YYYY-Www.md`, state, Audit row + log; same-day rescan not due; proposals only
 
 ## Detector
-- [ ] Flow A (debounced 30 s/batch, Example→instructions, schedule-aware)
-- [ ] Flow B (`everyMinutes` 20; gate tasks/pending Work/maintenance; silent; schedule; 1 call)
-- [ ] Optional Flow M weekly maintenance
-- [ ] OR Windows: `TaskPilot.vbs` → **Copilot settings → Save settings** → Task Scheduler `TaskPilot-Watch` (TimeTrigger, every `everyMinutes`, StartWhenAvailable) + `TaskPilot-Awake`; Startup fallback
-- [ ] OR Linux/RPi: `TaskPilot.sh` (`pwsh` 7 + cron) → Save or `Install-TaskPilotScheduler.ps1 -Root ... -EveryMinutes 30` tagged crontab (`@reboot` + period); `-Status`/`-Remove`; keep-awake Windows-only
+- [ ] Windows: `TaskPilot.vbs` → **Copilot settings → Save settings** → Task Scheduler `TaskPilot-Watch` (TimeTrigger, every `everyMinutes`, StartWhenAvailable) + `TaskPilot-Awake`; Startup fallback
+- [ ] Linux/RPi: `TaskPilot.sh` (`pwsh` 7 + cron) → Save or `Install-TaskPilotScheduler.ps1 -Root ... -EveryMinutes 30` tagged crontab (`@reboot` + period); `-Status`/`-Remove`; keep-awake Windows-only
 - [ ] `TaskPilot-Watch.ps1 -Once -DryRun`; `watch.log`/`watch-state.json` triggers + cooldown; mutex
 - [ ] Auto trigger `copilot-auto-paste` (`lastMode`) or `-FlowUrl`/`TASKPILOT_FLOW_URL`
 - [ ] `TaskPilot-Awake.ps1 -Once`: `SetThreadExecutionState` sleep/display-off, nudge idle, skip locked
 - [ ] Locked session: logs `session locked; prompt saved, waiting for unlock`; no cooldown-advance; first tick after unlock pastes/sends; `-FlowUrl` POSTs
 - [ ] Copilot Credits/Cowork/agents enabled by admin
 
-## Teams / Lists (optional)
-- [ ] Copilot Studio agent **TaskPilot**: instructions, knowledge + actions, published
-- [ ] Team + `TaskPilot` channel + tabs (Board/Files/Tasks/agent)
-- [ ] Optional Microsoft Lists: Requests + Tasks mirror (CSV templates), flows
-- [ ] Teams request (invited user, no OneDrive): channel post → `Work/Teams/<Sender>/<R-id>/` + `request.txt` → `<Name> — <title>`, requester; reply receipt + DONE/BLOCKED
-- [ ] Teams notify dedup (agent reply or flow using `System/logs/teams-notified.json`)
 
 ## Optional
 - [ ] Tool task installed software on demand `System/Software/` (SHA-256 verified); `freeplots-mcp.md` reviewed
@@ -70,5 +60,4 @@
 - [ ] **Defaults:** `everyMinutes` 20, one task/run; `staleSeconds` 60; parallelism 1
 - [ ] **Audit:** `audit-YYYY-Www.md`, `INDEX.md`, `FOLLOW-UP.md`, `maintenance-state.json`; catch-up > 7 days
 - [ ] **Size:** `Maintain-TaskPilot.ps1 -DryRun`; rotates execution.md (>256KB), watch.log (>1MB) → `System/logs/archive/`; snapshots → `YYYY-MM/`
-- [ ] **Teams one-OneDrive:** Teams channel → `Work/Teams/<Sender>/<R-id>/` + `request.txt` → `<Name> — <title>` → thread DONE/BLOCKED
-- [ ] **Clean copy:** `System/CLONE.md`; no personal data/flows copied
+- [ ] **Clean copy:** `System/CLONE.md`; no personal data or credentials copied

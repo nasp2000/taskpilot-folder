@@ -10,7 +10,7 @@ Never mix learning between folders. Empty `Example/` with no prior learning need
 
 ## Learn first, then work
 On example change, Copilot must **view examples, create/update skill + `learning.json`, then work**:
-1. **Detect:** watcher compares `Work/<folder>/Example/` `sha256` with `System/instructions/<folder>/learning.json`; lists **LEARN FIRST** (new `+`, changed `~`, removed `-`), flags missing/unreadable skill files; Power Automate flows rebuild on change.
+1. **Detect:** watcher compares `Work/<folder>/Example/` `sha256` with `System/instructions/<folder>/learning.json`; lists **LEARN FIRST** (new `+`, changed `~`, removed `-`), flags missing/unreadable skill files; the watcher/agent rebuilds the skill on change.
 2. **View examples:** read every file in `Example/`; changed files primary; old `instructions.md` context only.
 3. **Rewrite skill (latest wins):** replace `instructions.md`; remove/fix contradicted rules.
 4. **Update `learning.json`:** complete map of current `Example/` files with `sha256`, `size`, `modified` (UTC), `learnedAt`, `folder`, `schema`, `skill`.

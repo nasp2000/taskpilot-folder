@@ -1,6 +1,6 @@
 # TaskPilot MCP — single integration for every agent
 
-TaskPilot exposes **one integration surface**: the stdio MCP server `System/scripts/TaskPilot-Mcp.ps1 -Mcp`. Board, scheduling and wake-up belong to TaskPilot; external channels (email, Telegram, Teams, webhooks, housekeeping) belong to the agent/orchestrator configuration.
+TaskPilot exposes **one integration surface**: the stdio MCP server `System/scripts/TaskPilot-Mcp.ps1 -Mcp`. Board, scheduling and wake-up belong to TaskPilot; external channels (email/chat, webhooks, housekeeping) belong to the agent/orchestrator configuration.
 
 ## Standard config generator
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File System/scripts/TaskPilot-Mcp.ps1 -Root . -Config` (Windows)
