@@ -817,7 +817,7 @@
     <div class="fld">
       <label for="s-every">Check for work every (minutes)</label>
       <input id="s-every" type="number" min="15" max="1440" step="1" value="20" required>
-      <span class="hint">Default 30. One task per run. Checks for work inside the open window.</span>
+      <span class="hint">Default 20 (minimum 15). Checks for work inside the open window.</span>
     </div>
     <div class="fld">
       <label for="s-par">Parallel tasks</label>
@@ -825,7 +825,7 @@
         <option value="1">1 (one task at a time)</option>
         <option value="2">2 (up to two tasks at once)</option>
       </select>
-      <span class="hint">1 = safe default. Parallel tasks need different, non-nested folders and no shared tools.</span>
+      <span class="hint">1 = one task at a time. 2 = up to two only when tasks have different, non-nested folders and no shared tools.</span>
     </div>
     <div class="fld">
       <label for="s-stale">Stale claim timeout (minutes)</label>
