@@ -1,6 +1,6 @@
 # Start prompts
 
-Copy into Microsoft 365 Copilot (browser) or an MCP agent with the `TaskPilot` folder available. **Copy prompt** in `System/index.html` builds the queue prompt with current tasks/checkpoints/settings; page need not be open.
+Copy into Microsoft 365 Copilot (browser) or an MCP agent with the `TaskPilot` folder available. The automatic watcher generates its own queue prompt; for manual use, paste the queue prompt below or the first-contact setup prompt in `System/SETUP.md`.
 
 ## Queue prompt
 

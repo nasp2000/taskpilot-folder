@@ -11,7 +11,7 @@ Prove the loop on one small board task and one drop-in before widening. **Parall
 
 1. Copy `System/pilot/board/machines.csv` → `Work/Excel/machines.csv`.
 2. **New request**: `Blank (custom request)`; Folder `Excel`; Type `DOC`; Priority `Normal`; Tools `Word, Excel`; Title `Pilot T1 — machines summary`; Request `Using Work/Excel/machines.csv, create a one-page summary report at Done/Excel/T1_machines_summary.docx using System/templates/Technical_Report.docx: total machines, counts by Department/Status, list Under maintenance/Retired; note assumptions. Follow System/AGENT.md.`; Criteria `File exists; counts match CSV (6 machines); no invented data; right folder.`
-3. Save task, **Save System/index.html**, close tab; trigger scan/watcher or **Copy prompt** (`System/prompt_start.md`; schedule open).
+3. Save task, **Save System/index.html**, close tab; trigger scan/watcher or paste the queue prompt from `System/prompt_start.md` (schedule open).
 4. Expect: file exists/opens; T1 `DONE`, `output`, checkpoint empty, `attempts >= 1`; `System/Archive/T1.json` (`archivedAt`); `index-snapshots/`; DB `Runs`+`Deliverables`; `execution.md`; `Work/Excel/machines.csv` unchanged; tick `setup-status.md`.
 
 ## Test 2 — drop-in (T2)
