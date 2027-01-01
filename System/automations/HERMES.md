@@ -22,7 +22,7 @@ The command discovers Hermes (`-HermesHome`, `HERMES_HOME`, or `%USERPROFILE%\.h
 
 ## Model policy (ported from Tarefas)
 - Copy a Tarefas model list with `-Command import-models -SourceDir <Tarefas folder>` (copies `modelos/opencode_llms.md` and `feriados_cn.txt`; refreshes `recommendedModels`).
-- Task fields: `modelPolicy` (`normal`, `free_daily`, `free_unlimited`, `paid`), `modelFree`, `modelGo`, `modelUnlimited`; an explicit `model` always wins.
+- Task fields: `modelPolicy` (default `free_daily`; also `free_unlimited`, `paid`; legacy `normal` = free then Go), `modelFree`, `modelGo`, `modelUnlimited`; an explicit `model` always wins.
 - Selection: free first then Go; daily Lisbon reset; peak windows block DeepSeek; free-only mode / cooldowns / holds respected; `AUTH_ERROR` blocks the task.
 - Runner classifies failed logs: FREE_LIMIT/PAID_LIMIT reopens the task and updates quota/cooldown; AUTH_ERROR becomes BLOCKED.
 

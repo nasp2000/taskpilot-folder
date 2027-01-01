@@ -194,18 +194,15 @@ function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   $explicit = [string](Get-TaskPilotProp $Task 'model' '')
   if ($explicit.Trim()) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $explicit.Trim(); Reason = "explicit model"; RetryAfterEpoch = 0 } }
   $table = Get-TaskPilotModelTable $Root
-  $policy = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'normal')).Trim().ToLowerInvariant()
+  $policy = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'free_daily')).Trim().ToLowerInvariant()
   if ($policy -match 'free_ilimit|unlimited') { $policy = "free_unlimited" }
-  elseif ($policy -match 'free_diario|free_daily') { $policy = "free_daily" }
+  elseif ($policy -match 'free_diario|free_daily|^free$' -or [string]::IsNullOrWhiteSpace($policy)) { $policy = "free_daily" }
   elseif ($policy -match '^pago$|^paid$|^go$') { $policy = "paid" }
-  else { $policy = "normal" }
+  elseif ($policy -ne "normal") { $policy = "free_daily" }
   $uModel = Resolve-TaskPilotModelId $table ([string](Get-TaskPilotProp $Task 'modelUnlimited' '')) "u"
   if ($uModel) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $uModel; Reason = "task unlimited model"; RetryAfterEpoch = 0 } }
   if (-not $table.Found) {
-    if ($policy -eq "normal" -and -not [string](Get-TaskPilotProp $Task 'modelFree' '') -and -not [string](Get-TaskPilotProp $Task 'modelGo' '')) {
-      return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = ""; Reason = "no model list configured"; RetryAfterEpoch = 0 }
-    }
-    return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = "model list not found: " + $table.Path; RetryAfterEpoch = 0 }
+    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = ""; Reason = "no model list configured"; RetryAfterEpoch = 0 }
   }
   $modePath = Join-Path (Get-TaskPilotHermesStateDir $Root) "mode"
   $freeOnly = $false

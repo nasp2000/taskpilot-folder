@@ -373,7 +373,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   $agentName = [string](Get-TaskPilotProp $Agent 'name' $id)
   $agentId = [string](Get-TaskPilotProp $Agent 'id' '')
   $model = [string](Get-TaskPilotProp $Task 'model' '')
-  $hasPolicy = [string](Get-TaskPilotProp $Task 'modelFree' '') -or [string](Get-TaskPilotProp $Task 'modelGo' '') -or [string](Get-TaskPilotProp $Task 'modelUnlimited' '') -or ([string](Get-TaskPilotProp $Task 'modelPolicy' 'normal') -ne 'normal')
+  $hasPolicy = [string](Get-TaskPilotProp $Task 'modelFree' '') -or [string](Get-TaskPilotProp $Task 'modelGo' '') -or [string](Get-TaskPilotProp $Task 'modelUnlimited' '') -or ([string](Get-TaskPilotProp $Task 'modelPolicy' 'free_daily') -ne 'normal')
   if (-not $model.Trim() -and $hasPolicy) {
     $ms = Select-TaskPilotModel $Root $Task
     if (-not $ms.Ok) {

@@ -736,9 +736,8 @@
             <label for="f-session">Session <span class="hint">(optional; empty = new/default CLI session)</span></label>
             <input id="f-session" name="session" type="text" maxlength="200" list="session-list" placeholder="e.g. ses_...">
             <datalist id="session-list"></datalist>
-            <label for="f-model-policy">Model policy <span class="hint">(free first, then Go; explicit Model above wins)</span></label>
+            <label for="f-model-policy">Model policy <span class="hint">(default Free daily; Paid only when chosen; explicit Model above wins)</span></label>
             <select id="f-model-policy" name="modelPolicy">
-              <option value="normal">Normal (free then Go)</option>
               <option value="free_daily">Free daily only</option>
               <option value="free_unlimited">Free unlimited only</option>
               <option value="paid">Paid (Go)</option>
@@ -2074,7 +2073,7 @@
       agent: str(t.agent) || 'copilot',
       model: str(t.model),
       session: str(t.session),
-      modelPolicy: ['normal','free_daily','free_unlimited','paid'].indexOf(str(t.modelPolicy)) >= 0 ? str(t.modelPolicy) : 'normal',
+      modelPolicy: ['free_daily','free_unlimited','paid'].indexOf(str(t.modelPolicy)) >= 0 ? str(t.modelPolicy) : 'free_daily',
       modelFree: str(t.modelFree),
       modelGo: str(t.modelGo),
       modelUnlimited: str(t.modelUnlimited)
@@ -2167,18 +2166,17 @@
   }
 
   function policyShort(v) {
-    v = String(v || 'normal');
-    if (v === 'free_daily') return 'Free daily only';
+    v = String(v || 'free_daily');
     if (v === 'free_unlimited') return 'Free unlimited only';
     if (v === 'paid') return 'Paid (Go)';
-    return 'Normal (free → Go)';
+    return 'Free daily only';
   }
   function policyLong(v) {
-    v = String(v || 'normal');
-    if (v === 'free_daily') return 'Free daily only (free models; Go blocked until free resets)';
+    v = String(v || 'free_daily');
     if (v === 'free_unlimited') return 'Free unlimited only (unlimited models; wins over free/paid)';
     if (v === 'paid') return 'Paid (Go models only; blocked in free_only mode)';
-    return 'Normal (free first, then Go; listens to quota/peak/holds)';
+    if (v === 'normal') return 'Normal (free first, then Go; listens to quota/peak/holds)';
+    return 'Free daily only (free models; Go blocked until free resets)';
   }
   function taskHtml(t, idxInAll, total) {
     var folder = t.folder || '';
@@ -2192,7 +2190,7 @@
     if (t.requiresReview) chips.push('<span class="chip">Approval required</span>');
     if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip">Agent: ' + esc(agentName(t.agent)) + '</span>');
     if (t.model && t.agent !== 'copilot') chips.push('<span class="chip">Model: ' + esc(t.model) + '</span>');
-    if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip policy-' + esc(String(t.modelPolicy || 'normal').replace(/[^a-z_]/g, '')) + '">Policy: ' + esc(policyShort(t.modelPolicy)) + '</span>');
+    if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip policy-' + esc(String(t.modelPolicy || 'free_daily').replace(/[^a-z_]/g, '')) + '">Policy: ' + esc(policyShort(t.modelPolicy)) + '</span>');
     if (t.modelFree && t.agent !== 'copilot') chips.push('<span class="chip">Free: ' + esc(t.modelFree) + '</span>');
     if (t.modelGo && t.agent !== 'copilot') chips.push('<span class="chip">Go: ' + esc(t.modelGo) + '</span>');
     if (t.modelUnlimited && t.agent !== 'copilot') chips.push('<span class="chip">Unlimited: ' + esc(t.modelUnlimited) + '</span>');
@@ -2510,7 +2508,7 @@
     if (showAgent) populateAgentSelect($('#f-agent'), wantAgent, editing);
     $('#f-model').value = editing ? (task.model || '') : '';
     $('#f-session').value = editing ? (task.session || '') : '';
-    $('#f-model-policy').value = editing && task.modelPolicy ? task.modelPolicy : 'normal';
+    $('#f-model-policy').value = editing && ['free_daily','free_unlimited','paid'].indexOf(task.modelPolicy) >= 0 ? task.modelPolicy : 'free_daily';
     $('#f-model-free').value = editing ? (task.modelFree || '') : '';
     $('#f-model-go').value = editing ? (task.modelGo || '') : '';
     $('#f-model-unlimited').value = editing ? (task.modelUnlimited || '') : '';
@@ -2587,7 +2585,7 @@
       agent: chosenAgent,
       model: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model').value.trim() : '',
       session: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-session').value.trim() : '',
-      modelPolicy: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-policy').value : 'normal',
+      modelPolicy: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-policy').value : 'free_daily',
       modelFree: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-free').value.trim() : '',
       modelGo: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-go').value.trim() : '',
       modelUnlimited: (chosenAgent !== 'copilot' && !$('#f-model-fld').classList.contains('hidden')) ? $('#f-model-unlimited').value.trim() : '',
