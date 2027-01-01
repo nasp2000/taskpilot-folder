@@ -119,6 +119,19 @@ function Test-TaskPilotActiveClaim([string]$Root, $Task) {
   return (((Get-Date) - $dt).TotalMinutes -lt $stale)
 }
 
+function Test-TaskPilotParallelCompatible($A, $B) {
+  $fa = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $A 'folder' ''))
+  $fb = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $B 'folder' ''))
+  $la = $fa.ToLowerInvariant(); $lb = $fb.ToLowerInvariant()
+  if (-not $la -or -not $lb) { if ($la -eq $lb) { return $false } }
+  elseif ($la -eq $lb -or $la.StartsWith($lb + '/') -or $lb.StartsWith($la + '/')) { return $false }
+  $ta = @(); $tb = @()
+  foreach ($x in (([string](Get-TaskPilotProp $A 'tools' '')).ToLowerInvariant() -split ',')) { $v = $x.Trim(); if ($v) { $ta += $v } }
+  foreach ($x in (([string](Get-TaskPilotProp $B 'tools' '')).ToLowerInvariant() -split ',')) { $v = $x.Trim(); if ($v) { $tb += $v } }
+  foreach ($x in $ta) { if ($tb -contains $x) { return $false } }
+  return $true
+}
+
 function Get-TaskPilotActiveTaskCount([string]$Root, [string]$ExcludeId = "") {
   $count = 0
   try {

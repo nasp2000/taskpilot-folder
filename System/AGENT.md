@@ -3,13 +3,13 @@ TaskPilot (M365 Copilot agent) works `System/index.html` tasks; turns `Work/` fi
 
 ## 0.1 Mandatory execution flow (cannot be broken)
 
-- **Cadence:** the supervisor wakes every **20 min** (`everyMinutes`, min 15) and executes **one task at a time** (global single slot). No continuous 60s runner is required.
+- **Cadence:** the supervisor wakes every **20 min** (`everyMinutes`, min 15). Default is **one task at a time**; with `settings.parallelism=2`, up to two tasks may run simultaneously only if they use different non-overlapping folders and disjoint `tools` (same/root folder or shared tools must wait). No continuous 60s runner is required.
 - **Launch:** if no fresh active CLI task/session, the supervisor starts a **detached Runner chain** for the next runnable task, waits until the session actually starts (max **180 s**), then returns to sleep. It must not block until the task finishes.
 - **Next wake:** if the active session is still running, leave it working (do not start another); if it finished, close/record its state and immediately pull the next runnable task (again wait max 180 s for start, then sleep).
 - **Chain:** when a task closes (DONE/REVIEW/BLOCKED/CANCELLED), the same detached worker immediately launches the next runnable task in the same loop, one at a time, until none is runnable.
 - **Continuity:** retries/reopens reuse `task.session` (capture OpenCode `sessionID` from JSON output; never create a new session for the same task).
 - **Models:** default `free_daily` rotates OpenCode free → Gemini API free → NVIDIA API free then blocks until reset (never auto-paid); `paid` (Go) only when explicitly chosen.
-- **Protected invariants:** one active task/claim per `parallelism` slot (live 1), exclusive claim, session reuse, short titles without person names, no second supervisor/runner path bypassing these rules.
+- **Protected invariants:** active task count <= `parallelism` (1 or 2), parallel tasks must pass folder/tool compatibility in both claim and launch path, exclusive claim, session reuse, short titles without person names, no second supervisor/runner path bypassing these rules.
 
 ## 0. Scope rule — TaskPilot core vs external agents
 TaskPilot only automates requests/tasks (board, states, scheduling, checkpoints, handovers) and generates deliverables/software. **Everything external is external:** email/chat, webhooks, intake relays, board polling, housekeeping and notification channels belong to the external agent/orchestrator and its own configuration (e.g. Hermes/Joana skills/cron), never to TaskPilot settings, board, runner or scripts. TaskPilot exposes **one agent integration surface only**: the TaskPilot MCP server (`System/scripts/TaskPilot-Mcp.ps1 -Mcp`); do not add channel-specific settings, endpoints or alternate agent protocols to TaskPilot. TaskPilot defines what each agent does for each request and owns the schedule/wake-up (watcher, runner, scheduler); the agent executes the task via MCP and owns all external communication in its own configuration.

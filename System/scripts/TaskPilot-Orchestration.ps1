@@ -302,7 +302,15 @@ try {
       $par = 1; try { $par = [int](Get-TaskPilotProp $boardObj.Data.settings 'parallelism' 1) } catch { $par = 1 }; if ($par -lt 1) { $par = 1 }; if ($par -gt 4) { $par = 4 }
       $cfg = Get-HermesConfig
       if ($null -ne $cfg -and $null -ne $cfg.PSObject.Properties['parallelism']) { try { $par = [Math]::Max(1, [Math]::Min(4, [int]$cfg.parallelism)) } catch { } }
-      $boardActive = Get-TaskPilotActiveTaskCount $Root $TaskId
+      $boardActive = 0
+      foreach ($bt in @(Get-TaskPilotTasks $boardObj.Data)) {
+        $bid = [string](Get-TaskPilotProp $bt 'id' '')
+        if ($bid -ieq $TaskId) { continue }
+        if (Test-TaskPilotActiveClaim $Root $bt) {
+          if (-not (Test-TaskPilotParallelCompatible $bt $t)) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("PARALLEL conflict with " + $bid + " (same/overlapping folder or shared tools)") }) -Compress); exit 3 }
+          $boardActive++
+        }
+      }
       if ($live -ge $par -or $boardActive -ge $par) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: live=" + $live + " active=" + $boardActive + " target=" + $par) }) -Compress); exit 3 }
       if ($DryRun) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; dryRun = $true; taskId = $TaskId; model = $sel.Model }) -Compress); exit 0 }
       $ps = Get-TaskPilotPowerShellCommand

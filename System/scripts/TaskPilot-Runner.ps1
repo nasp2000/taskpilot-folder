@@ -298,7 +298,10 @@ $script:RunnerClaim = {
   foreach ($ot in @(Get-TaskPilotTasks $data)) {
     $oid = [string](Get-TaskPilotProp $ot 'id' '')
     if ($oid -ieq [string]$ctx.id) { continue }
-    if (Test-TaskPilotActiveClaim $Root $ot) { $active++ }
+    if (Test-TaskPilotActiveClaim $Root $ot) {
+      if (-not (Test-TaskPilotParallelCompatible $ot $task)) { throw ("parallel conflict with " + $oid + " (same/overlapping folder or shared tools); task " + $ctx.id + " must wait") }
+      $active++
+    }
   }
   if ($active -ge $par) { throw ("parallel slot full (" + $active + "/" + $par + "); task " + $ctx.id + " must wait") }
   $now = Get-TaskPilotNowText
@@ -610,18 +613,7 @@ if ($ListModels) {
   }
 }
 
-function Test-RunnerParallelCompatible($A, $B) {
-  $fa = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $A 'folder' ''))
-  $fb = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $B 'folder' ''))
-  $la = $fa.ToLowerInvariant(); $lb = $fb.ToLowerInvariant()
-  if (-not $la -or -not $lb) { if ($la -eq $lb) { return $false } }
-  elseif ($la -eq $lb -or $la.StartsWith($lb + '/') -or $lb.StartsWith($la + '/')) { return $false }
-  $ta = @(); $tb = @()
-  foreach ($x in (([string](Get-TaskPilotProp $A 'tools' '')).ToLowerInvariant() -split ',')) { $v = $x.Trim(); if ($v) { $ta += $v } }
-  foreach ($x in (([string](Get-TaskPilotProp $B 'tools' '')).ToLowerInvariant() -split ',')) { $v = $x.Trim(); if ($v) { $tb += $v } }
-  foreach ($x in $ta) { if ($tb -contains $x) { return $false } }
-  return $true
-}
+function Test-RunnerParallelCompatible($A, $B) { return (Test-TaskPilotParallelCompatible $A $B) }
 function Start-RunnerWorkerProcess([string]$TaskIdToRun) {
   $ps = Get-TaskPilotPowerShellCommand
   $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -700,7 +692,7 @@ try {
     } catch { $parallel = 1 }
     if ($parallel -lt 1) { $parallel = 1 }
     if ($parallel -gt 4) { $parallel = 4 }
-    if ($TaskId -or $Chain) { $parallel = 1 }
+    if ($TaskId) { $parallel = 1 }
     $todo = @()
     $holds = @()
     $usedRuns = [int]$script:RunnerRunsToday
