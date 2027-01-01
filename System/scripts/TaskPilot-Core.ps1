@@ -798,6 +798,59 @@ function Repair-TaskPilotBoardFromSnapshot([string]$Root) {
   throw 'no valid board snapshot found'
 }
 
+function Get-TaskPilotMetrics([string]$Root) {
+  $agents = @{}
+  $tasksDir = Join-Path (Join-Path (Join-Path $Root 'System') 'state') 'tasks'
+  if (Test-Path -LiteralPath $tasksDir -PathType Container) {
+    foreach ($td in @(Get-ChildItem -LiteralPath $tasksDir -Directory -ErrorAction SilentlyContinue)) {
+      $jp = Join-Path $td.FullName 'journal.jsonl'
+      if (-not (Test-Path -LiteralPath $jp -PathType Leaf)) { continue }
+      $curAgent = 'unknown'
+      foreach ($ln in [System.IO.File]::ReadAllLines($jp, [System.Text.Encoding]::UTF8)) {
+        if ([string]::IsNullOrWhiteSpace($ln)) { continue }
+        try { $e = $ln | ConvertFrom-Json } catch { continue }
+        $phase = [string](Get-TaskPilotProp $e 'phase' '')
+        $agent = [string](Get-TaskPilotProp $e 'agent' '')
+        if ($phase -eq 'START') { if ($agent) { $curAgent = $agent }; continue }
+        if ($phase -ne 'END') { continue }
+        if (-not $agent) { $agent = $curAgent }
+        if (-not $agent) { $agent = 'unknown' }
+        if (-not $agents.ContainsKey($agent)) { $agents[$agent] = @{ runs = 0; done = 0; failed = 0; review = 0; other = 0; active = 0; totalSeconds = 0.0; totalCost = 0.0; costRuns = 0 } }
+        $m = $agents[$agent]
+        $m.runs = [int]$m.runs + 1
+        $st = [string](Get-TaskPilotProp $e 'state' '')
+        if ($st -eq 'DONE') { $m.done = [int]$m.done + 1 }
+        elseif ($st -eq 'BLOCKED') { $m.failed = [int]$m.failed + 1 }
+        elseif ($st -eq 'REVIEW') { $m.review = [int]$m.review + 1 }
+        else { $m.other = [int]$m.other + 1 }
+        $el = Get-TaskPilotProp $e 'elapsedSec' $null
+        if ($null -ne $el) { try { $m.totalSeconds = [double]$m.totalSeconds + [double]$el } catch { } }
+        $cost = Get-TaskPilotProp $e 'costUsd' $null
+        if ($null -ne $cost) { try { $m.totalCost = [double]$m.totalCost + [double]$cost; $m.costRuns = [int]$m.costRuns + 1 } catch { } }
+      }
+    }
+  }
+  try {
+    $b = Read-TaskPilotBoard $Root
+    foreach ($t in @(Get-TaskPilotTasks $b.Data)) {
+      $st = [string](Get-TaskPilotProp $t 'state' '')
+      if (@('STARTED','IN_PROGRESS') -notcontains $st) { continue }
+      $ag = [string](Get-TaskPilotProp $t 'agent' 'copilot'); if (-not $ag) { $ag = 'copilot' }
+      if (-not $agents.ContainsKey($ag)) { $agents[$ag] = @{ runs = 0; done = 0; failed = 0; review = 0; other = 0; active = 0; totalSeconds = 0.0; totalCost = 0.0; costRuns = 0 } }
+      $agents[$ag].active = [int]$agents[$ag].active + 1
+    }
+  } catch { }
+  $out = @()
+  foreach ($k in @($agents.Keys | Sort-Object)) {
+    $m = $agents[$k]
+    $avg = if ([int]$m.runs -gt 0) { [Math]::Round([double]$m.totalSeconds / [int]$m.runs, 1) } else { 0 }
+    $costUsd = $null
+    if ([int]$m.costRuns -gt 0) { $costUsd = [Math]::Round([double]$m.totalCost, 4) }
+    $out += [ordered]@{ agent = $k; runs = [int]$m.runs; done = [int]$m.done; failed = [int]$m.failed; review = [int]$m.review; other = [int]$m.other; active = [int]$m.active; totalSeconds = [Math]::Round([double]$m.totalSeconds, 1); avgSeconds = $avg; costUsd = $costUsd; costRuns = [int]$m.costRuns }
+  }
+  return [ordered]@{ ok = $true; generatedAt = (Get-TaskPilotNowText); agents = $out }
+}
+
 function Get-TaskPilotHistory([string]$Root) {
   $res = [ordered]@{ ok = $true; snapshots = @(); handovers = @(); logs = @(); backups = @() }
   $snapDir = Join-Path (Join-Path (Join-Path $Root "System") "Archive") "index-snapshots"
@@ -862,6 +915,7 @@ function Get-TaskPilotHistory([string]$Root) {
       }
     }
   }
+  $res.metrics = Get-TaskPilotMetrics $Root
   return $res
 }
 function Resolve-TaskPilotHistoryFile([string]$Root, [string]$Kind, [string]$Rel) {

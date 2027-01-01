@@ -312,6 +312,17 @@ Write-Output "fake ok"
   Test-Ok ($t5.state -eq "REOPEN" -and $t5.attempts -eq 0 -and $t5.failures -eq 0) "manual reopen resets attempt budget"
   $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T5")
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "T5 -> DONE") "task runs after manual reopen resets budget"
+  $mprobe = Join-Path $r "probe-metrics.ps1"
+  Write-TestText $mprobe @'
+. (Join-Path $PSScriptRoot "System/scripts/TaskPilot-Core.ps1")
+$m = Get-TaskPilotMetrics $PSScriptRoot
+$a = @($m.agents | Where-Object { $_.agent -eq "opencode" })[0]
+Write-Output ("runs=" + $a.runs + " done=" + $a.done + " failed=" + $a.failed)
+Write-Output ("time=" + ([bool]($a.totalSeconds -ge 0 -and $a.avgSeconds -ge 0)))
+Write-Output ("cost=" + ([bool]($null -eq $a.costUsd -and $a.costRuns -eq 0)))
+'@
+  $res = Invoke-TestScript $mprobe @()
+  Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "done=[1-9]" -and $res.StdOut -match "failed=[1-9]" -and $res.StdOut -match "time=True" -and $res.StdOut -match "cost=True") "agent metrics aggregate done/failed/runs/time and cost absence"
 }
 
 Test-Run "Native Tarefas importer (tasks, sessions, models, idempotency)" {
@@ -876,11 +887,13 @@ Write-Output ("backup=" + (Test-Path -LiteralPath $bk))
 Write-Output ("restored=" + ([System.IO.File]::ReadAllText($idx) -eq $orig))
 Write-Output ("safety=" + ([bool]($rest.safetyBackup -like "pre-restore-*")))
 Write-Output ("history=" + ([bool]($null -ne $h.health -and @($h.localBackups).Count -ge 1 -and @($h.snapshots).Count -ge 1)))
+Write-Output ("metrics=" + ([bool]($null -ne $h.metrics -and $h.metrics.ok -and $null -ne $h.metrics.agents)))
 '@
   $res = Invoke-TestScript $probe @()
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "folder=1" -and $res.StdOut -match "nested=1" -and $res.StdOut -match "file=hello.txt") "folder browser lists folders and files"
   Test-Ok ($res.StdOut -match "backup=True" -and $res.StdOut -match "restored=True" -and $res.StdOut -match "safety=True") "backup and restore recover the board with safety backup"
   Test-Ok ($res.StdOut -match "history=True") "history exposes health, snapshots and local backups"
+  Test-Ok ($res.StdOut -match "metrics=True") "history exposes agent metrics"
 }
 
 Test-Run "Board integrity, atomic writes and recovery (native)" {

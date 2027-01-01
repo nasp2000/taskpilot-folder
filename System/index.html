@@ -3719,6 +3719,13 @@
     var notifRows = (data.notifications || []).length ? data.notifications.map(function (x) {
       return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc((x.event || '') + ' ' + (x.taskId || '') + ' · ' + (x.title || '').slice(0, 40) + ' · ' + (x.message || '').slice(0, 90)) + '</span><span class="hmeta">' + esc(x.at || '') + '</span></div>';
     }).join('') : '<div class="hint">No notification events yet.</div>';
+    var metricAgents = (data.metrics && data.metrics.agents) || [];
+    var fmtSecs = function (n) { n = Number(n) || 0; if (n < 60) return n.toFixed(1) + 's'; var mm = Math.floor(n / 60); return mm + 'm ' + Math.round(n - mm * 60) + 's'; };
+    var metricRows = metricAgents.length ? metricAgents.map(function (a) {
+      var cost = (a.costRuns > 0 && a.costUsd !== null && a.costUsd !== undefined) ? '$' + Number(a.costUsd).toFixed(4) : 'cost n/a';
+      return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(a.agent || 'unknown') + '</span><span class="hmeta">done ' + esc(String(a.done || 0)) + ' · failed ' + esc(String(a.failed || 0)) + ' · runs ' + esc(String(a.runs || 0)) + ' · avg ' + esc(fmtSecs(a.avgSeconds)) + ' · total ' + esc(fmtSecs(a.totalSeconds)) + ' · ' + esc(cost) + (a.active ? ' · active ' + esc(String(a.active)) : '') + '</span></div>';
+    }).join('') : '<div class="hint">No agent runs recorded yet.</div>';
+    var metricsHtml = '<div class="hist-card" style="grid-column:1/-1"><h3>Agent metrics</h3>' + metricRows + '</div>';
     var healthHtml = '<div class="hist-card" style="grid-column:1/-1"><h3>Health</h3><div class="model-lines">' +
       modelLine('tasks', hTasks) + modelLine('runner', hRunner + (h.paused ? ' · PAUSED' : '')) + modelLine('quota', hQuota) + modelLine('holds', hHold) +
       modelLine('last update', h.update ? ((h.update.commit || '?') + ' · ' + (h.update.updatedAt || h.update.lastChecked || '')) : '—') +
@@ -3726,7 +3733,7 @@
     var localRows = (data.localBackups || []).length ? data.localBackups.map(function (x) {
       return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + ' · ' + esc(String(x.files || 0)) + ' files</span><button type="button" class="btn sm" data-restore-name="' + esc(x.name) + '" title="Restore this backup">Restore</button></div>';
     }).join('') : '<div class="hint">No local backups yet.</div>';
-    body.innerHTML = healthHtml +
+    body.innerHTML = healthHtml + metricsHtml +
       '<div class="hist-card"><h3>Events</h3>' + notifRows + '</div>' +
       '<div class="hist-card"><h3>Local backups</h3>' + localRows + '</div>' +
       '<div class="hist-card"><h3>Board snapshots</h3>' + rows(data.snapshots, 'snapshot', 'No snapshots yet.') + '</div>' +

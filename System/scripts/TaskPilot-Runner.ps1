@@ -475,7 +475,7 @@ function Invoke-RunnerTask($Task, $Agent) {
     [System.IO.File]::AppendAllText((Join-Path $nd "notifications.jsonl"), ($nrec + "`n"), (New-Object System.Text.UTF8Encoding($false)))
   } catch { }
   Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | " + $newState + " | " + $lastMsg + " | " + $logRel)
-  Add-RunnerJournal $Root $id ([ordered]@{ at = (Get-RunnerNowText); phase = 'END'; taskId = $id; state = $newState; model = $model; exitCode = $res.ExitCode; timedOut = $res.TimedOut; elapsedSec = $elapsedSec; validation = $(if ($validationOk) { $validation.Reason } else { 'FAILED: ' + $validation.Reason }); log = $logRel })
+  Add-RunnerJournal $Root $id ([ordered]@{ at = (Get-RunnerNowText); phase = 'END'; taskId = $id; agent = $agentId; state = $newState; model = $model; exitCode = $res.ExitCode; timedOut = $res.TimedOut; elapsedSec = $elapsedSec; validation = $(if ($validationOk) { $validation.Reason } else { 'FAILED: ' + $validation.Reason }); log = $logRel })
   Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = $newState; exitCode = $res.ExitCode; timedOut = $res.TimedOut; elapsedSec = $elapsedSec; log = $logRel })
   [Console]::Out.WriteLine("TaskPilot-Runner: " + $id + " -> " + $newState + " (" + $lastMsg + ")")
   return $success
