@@ -216,10 +216,17 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   $review = $false
   if ($Props.ContainsKey('requiresReview')) { $review = ConvertTo-TaskPilotBool $Props['requiresReview'] }
   elseif ($RootPath) { $review = Get-TaskPilotTemplateReviewDefault $RootPath $template }
-  $agent = if ($Props.ContainsKey('agent') -and -not [string]::IsNullOrWhiteSpace([string]$Props['agent'])) { ([string]$Props['agent']).Trim() } else { 'copilot' }
+  $defaultAgent = 'copilot'
+  try {
+    $au = Get-TaskPilotProp (Get-TaskPilotProp $Data 'settings' $null) 'automation' $null
+    $da = [string](Get-TaskPilotProp $au 'defaultAgent' '')
+    if (-not [string]::IsNullOrWhiteSpace($da)) { $defaultAgent = $da.Trim() }
+  } catch { }
+  $agent = if ($Props.ContainsKey('agent') -and -not [string]::IsNullOrWhiteSpace([string]$Props['agent'])) { ([string]$Props['agent']).Trim() } else { $defaultAgent }
   $model = if ($Props.ContainsKey('model') -and $Props['model']) { ([string]$Props['model']).Trim() } else { '' }
   $session = if ($Props.ContainsKey('session') -and $Props['session']) { ([string]$Props['session']).Trim() } else { '' }
   $modelPolicy = if ($Props.ContainsKey('modelPolicy') -and $Props['modelPolicy']) { ([string]$Props['modelPolicy']).Trim() } else { 'normal' }
+  if (@('normal','free_daily','free_unlimited','paid') -notcontains $modelPolicy) { throw 'modelPolicy must be normal, free_daily, free_unlimited or paid' }
   $modelFree = if ($Props.ContainsKey('modelFree') -and $Props['modelFree']) { ([string]$Props['modelFree']).Trim() } else { '' }
   $modelGo = if ($Props.ContainsKey('modelGo') -and $Props['modelGo']) { ([string]$Props['modelGo']).Trim() } else { '' }
   $modelUnlimited = if ($Props.ContainsKey('modelUnlimited') -and $Props['modelUnlimited']) { ([string]$Props['modelUnlimited']).Trim() } else { '' }

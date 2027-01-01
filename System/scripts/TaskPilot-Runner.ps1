@@ -286,7 +286,9 @@ $script:RunnerClaim = {
   $task = Find-TaskPilotTask $data $ctx.id
   if ($null -eq $task) { throw ("task not found: " + $ctx.id) }
   $state = [string](Get-TaskPilotProp $task 'state' '')
-  if (@('NEW','REOPEN') -notcontains $state) { throw ("task " + $ctx.id + " is not runnable from state " + $state) }
+  if (@('NEW','REOPEN') -notcontains $state) {
+    if (@('STARTED','IN_PROGRESS') -notcontains $state -or -not (Test-RunnerTaskStale $task $data.settings)) { throw ("task " + $ctx.id + " is not runnable from state " + $state) }
+  }
   $now = Get-TaskPilotNowText
   Set-TaskPilotProp $task 'state' 'STARTED'
   Set-TaskPilotProp $task 'attempts' ([int](Get-TaskPilotProp $task 'attempts' 0) + 1)
@@ -322,13 +324,27 @@ $script:RunnerFinish = {
   return $task
 }
 
+function Test-RunnerTaskStale($Task, $Settings) {
+  $state = [string](Get-TaskPilotProp $Task 'state' '')
+  if (@('STARTED','IN_PROGRESS') -notcontains $state) { return $false }
+  $claimed = [string](Get-TaskPilotProp $Task 'claimedAt' '')
+  if ([string]::IsNullOrWhiteSpace($claimed)) { return $true }
+  $dt = [datetime]::MinValue
+  $ok = [datetime]::TryParseExact($claimed.Trim(), 'yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$dt)
+  if (-not $ok) { $ok = [datetime]::TryParse($claimed.Trim(), [ref]$dt) }
+  if (-not $ok) { return $true }
+  $stale = 60
+  try { $stale = [int](Get-TaskPilotProp $Settings 'staleMinutes' 60) } catch { $stale = 60 }
+  if ($stale -lt 1) { $stale = 60 }
+  return (((Get-Date) - $dt).TotalMinutes -ge $stale)
+}
 function Get-RunnerCandidates {
   $board = Read-TaskPilotBoard $Root
   $out = New-Object System.Collections.ArrayList
   foreach ($t in @(Get-TaskPilotTasks $board.Data)) {
     if ($TaskId -and [string](Get-TaskPilotProp $t 'id' '') -ine $TaskId) { continue }
     $state = [string](Get-TaskPilotProp $t 'state' '')
-    if (@('NEW','REOPEN') -notcontains $state) { continue }
+    if (@('NEW','REOPEN') -notcontains $state -and -not (Test-RunnerTaskStale $t $board.Data.settings)) { continue }
     $aid = [string](Get-TaskPilotProp $t 'agent' '')
     if ([string]::IsNullOrWhiteSpace($aid) -or $aid -ieq 'copilot') { continue }
     if ($AgentId -and $aid -ine $AgentId) { continue }

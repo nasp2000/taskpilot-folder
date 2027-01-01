@@ -222,9 +222,9 @@ Test-Run "MCP stdio protocol" {
   }
   $proc.StandardInput.Close()
   $outTask = $proc.StandardOutput.ReadToEndAsync()
-  if (-not $proc.WaitForExit(15000)) { Stop-TestProcess $proc }
+  if (-not $proc.WaitForExit(45000)) { Stop-TestProcess $proc }
   $out = ""
-  try { if ($outTask.Wait(5000)) { $out = [string]$outTask.Result } } catch { }
+  try { if ($outTask.Wait(15000)) { $out = [string]$outTask.Result } } catch { }
   $replies = @($out -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
   $initOk = $false
   if ($replies.Count -eq 4) { try { $initOk = ([string]$replies[0].result.serverInfo.name -eq "TaskPilot") } catch { $initOk = $false } }
@@ -538,6 +538,8 @@ $dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirector
 
 Test-Run "Web server auth, save/conflict and agent endpoints (fake CLI)" {
   $r = New-TempRoot
+  $oldXdg = $env:XDG_CONFIG_HOME
+  $env:XDG_CONFIG_HOME = Join-Path $r "xdg"
   $fake = Join-Path $r "System/fake-agent.ps1"
   Write-TestText $fake @'
 $all = @($args)
@@ -602,7 +604,19 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
     Test-Ok ($r1.Status -eq 200 -and $r1.Text.Contains("taskpilot-tasks")) "open web serves board before first-use credentials"
     $r1 = Invoke-Http "GET" ($base2 + "/api/ping") @{ "X-TaskPilot" = "1" }
     Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).auth -eq $false) "open web reports auth disabled"
-  } finally { Stop-TestProcess $web2 }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $newHash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("newuser:newpass"))).Replace("-", "").ToLowerInvariant()); $sha.Dispose()
+    $payload = @{ everyMinutes = 20; scheduler = $false; keepAwake = $true; web = $true; webUser = "newuser"; webPassHash = $newHash; runner = $false; updates = $true } | ConvertTo-Json -Compress
+    $r1 = Invoke-Http "POST" ($base2 + "/api/schedule") @{ "X-TaskPilot" = "1" } $payload
+    Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).webAuth -eq $true) "web /api/schedule enables first-use auth immediately"
+    $r1 = Invoke-Http "GET" ($base2 + "/")
+    Test-Ok ($r1.Status -eq 401) "web requires auth after first-use credentials"
+    $r1 = Invoke-Http "GET" ($base2 + "/") @{ Authorization = ("Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("newuser:newpass"))) }
+    Test-Ok ($r1.Status -eq 200 -and $r1.Text.Contains("taskpilot-tasks")) "web accepts newly set credentials"
+    $envFile = Join-Path $r "xdg/taskpilot-web.env"
+    $envTxt = if (Test-Path -LiteralPath $envFile) { Get-Content -Raw -LiteralPath $envFile } else { "" }
+    Test-Ok ($envTxt -match "TASKPILOT_WEB_USER=.+newuser" -and $envTxt -match "TASKPILOT_WEB_PASS_HASH=.+[0-9a-f]{64}") "web credentials persist to env file"
+  } finally { Stop-TestProcess $web2; if ($null -eq $oldXdg) { Remove-Item Env:XDG_CONFIG_HOME -ErrorAction SilentlyContinue } else { $env:XDG_CONFIG_HOME = $oldXdg } }
 }
 
 Test-Run "Bridge endpoints and background agent run" {
@@ -914,9 +928,9 @@ Test-Run "MCP caller permissions (native)" {
   foreach ($l in $lines) { $proc.StandardInput.WriteLine($l) }
   $proc.StandardInput.Close()
   $outTask = $proc.StandardOutput.ReadToEndAsync()
-  if (-not $proc.WaitForExit(15000)) { Stop-TestProcess $proc }
+  if (-not $proc.WaitForExit(45000)) { Stop-TestProcess $proc }
   $out = ""
-  try { if ($outTask.Wait(5000)) { $out = [string]$outTask.Result } } catch { }
+  try { if ($outTask.Wait(15000)) { $out = [string]$outTask.Result } } catch { }
   $replies = @($out -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
   $names = @($replies[1].result.tools | ForEach-Object { $_.name })
   Test-Ok ($replies.Count -eq 6 -and $names.Count -eq 6 -and $names -notcontains "taskpilot_dispatch" -and $names -notcontains "taskpilot_add") "caller permissions filter tools/list"

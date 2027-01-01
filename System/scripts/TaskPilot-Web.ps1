@@ -50,6 +50,46 @@ if (-not [string]::IsNullOrWhiteSpace($WebUser) -or -not [string]::IsNullOrWhite
   $authEnabled = $true
 }
 
+function Get-WebEnvFilePath {
+  if ($onWindows) { return "" }
+  $base = $env:XDG_CONFIG_HOME
+  if ([string]::IsNullOrWhiteSpace($base)) {
+    if ([string]::IsNullOrWhiteSpace($env:HOME)) { return "" }
+    $base = Join-Path $env:HOME '.config'
+  }
+  return (Join-Path $base 'taskpilot-web.env')
+}
+function Set-WebRuntimeAuth([string]$User, [string]$Pass, [string]$Hash) {
+  $u = ([string]$User).Trim()
+  $p = [string]$Pass
+  $h = ([string]$Hash).Trim().ToLowerInvariant()
+  if ($u -match '[\r\n"\\]') { throw 'web user must not contain newlines, quotes or backslashes' }
+  if ($p -match '[\r\n]') { throw 'web password must not contain newlines' }
+  if (-not [string]::IsNullOrWhiteSpace($h) -and [string]::IsNullOrWhiteSpace($u)) { throw 'web user is required when a password hash is set' }
+  if ([string]::IsNullOrWhiteSpace($h) -and -not [string]::IsNullOrWhiteSpace($p)) {
+    if ([string]::IsNullOrWhiteSpace($u)) { throw 'web user is required when setting a password' }
+    $h = Get-Sha256Hex ($u + ':' + $p)
+  }
+  if (-not [string]::IsNullOrWhiteSpace($u) -or -not [string]::IsNullOrWhiteSpace($h)) {
+    if ([string]::IsNullOrWhiteSpace($u) -or [string]::IsNullOrWhiteSpace($h)) { throw 'set both web user and password, or leave both empty for open access' }
+    if ($h -notmatch '^[0-9a-f]{64}$') { throw 'invalid password hash (expected SHA-256 hex)' }
+    $script:WebUser = $u
+    $script:expectedHash = $h
+    $script:authEnabled = $true
+  } else {
+    $script:WebUser = ''
+    $script:expectedHash = ''
+    $script:authEnabled = $false
+  }
+  $envPath = Get-WebEnvFilePath
+  if ($envPath) {
+    $envText = "# TaskPilot web: open access until user and password are set`n"
+    if ($script:authEnabled) { $envText = 'TASKPILOT_WEB_USER="' + $script:WebUser + '"' + "`n" + 'TASKPILOT_WEB_PASS_HASH="' + $script:expectedHash + '"' + "`n" }
+    Write-TaskPilotFileAtomic $envPath $envText
+    try { & chmod 600 $envPath 2>$null } catch { }
+  }
+  return [ordered]@{ auth = $script:authEnabled; user = $script:WebUser }
+}
 function Read-Utf8([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) { return "" }
   return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
@@ -187,6 +227,62 @@ function Handle-WebRequest($Stream, $Req) {
 
   if ($path -eq "/api/ping") {
     Send-WebJson $Stream 200 @{ ok = $true; bridge = "TaskPilot-Web"; network = $true; port = $Port; windows = $onWindows; auth = $authEnabled }
+    return
+  }
+  if ($path -eq "/api/status") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $map = [ordered]@{}
+    try {
+      $inst = Join-Path $PSScriptRoot "Install-TaskPilotScheduler.ps1"
+      $ps = Get-TaskPilotPowerShellCommand
+      $ia = @()
+      if ($onWindows) { $ia += @('-ExecutionPolicy','Bypass') }
+      $ia += @('-NoProfile','-File',$inst,'-Root',$Root,'-Status')
+      $res = Invoke-TaskPilotProcess -FilePath $ps -Arguments $ia -WorkingDirectory $Root -TimeoutSeconds 30
+      foreach ($ln in [regex]::Split([string]$res.StdOut, '\r?\n')) {
+        $t = $ln.Trim(); if (-not $t) { continue }
+        $eq = $t.IndexOf('=')
+        if ($eq -gt 0) { $map[$t.Substring(0, $eq).Trim()] = $t.Substring($eq + 1).Trim() }
+      }
+    } catch { }
+    Send-WebJson $Stream 200 @{ ok = $true; scheduler = $map }
+    return
+  }
+  if ($path -eq "/api/schedule") {
+    if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    $reqObj = $null
+    try { $reqObj = if ($body) { $body | ConvertFrom-Json } else { $null } } catch { Send-WebJson $Stream 400 @{ ok = $false; error = "invalid JSON body" }; return }
+    $every = 20
+    if ($null -ne $reqObj -and $reqObj.PSObject.Properties.Name -contains "everyMinutes") { try { $every = [int]$reqObj.everyMinutes } catch { $every = 0 } }
+    if ($every -lt 15 -or $every -gt 1440) { Send-WebJson $Stream 400 @{ ok = $false; error = "everyMinutes must be between 15 and 1440" }; return }
+    $wantScheduler = $true; $wantAwake = $true; $wantWeb = $true; $wantRunner = $false; $wantUpdates = $true
+    $webUser = ""; $webPass = ""; $webPassHash = ""
+    if ($null -ne $reqObj) {
+      if ($reqObj.PSObject.Properties.Name -contains "scheduler") { $wantScheduler = [bool]$reqObj.scheduler }
+      if ($reqObj.PSObject.Properties.Name -contains "keepAwake") { $wantAwake = [bool]$reqObj.keepAwake }
+      if ($reqObj.PSObject.Properties.Name -contains "web") { $wantWeb = [bool]$reqObj.web }
+      if ($reqObj.PSObject.Properties.Name -contains "runner") { $wantRunner = [bool]$reqObj.runner }
+      if ($reqObj.PSObject.Properties.Name -contains "updates") { $wantUpdates = [bool]$reqObj.updates }
+      if ($reqObj.PSObject.Properties.Name -contains "webUser") { $webUser = [string]$reqObj.webUser }
+      if ($reqObj.PSObject.Properties.Name -contains "webPass") { $webPass = [string]$reqObj.webPass }
+      if ($reqObj.PSObject.Properties.Name -contains "webPassHash") { $webPassHash = [string]$reqObj.webPassHash }
+    }
+    $authResult = $null
+    if ($wantWeb) {
+      try { $authResult = Set-WebRuntimeAuth $webUser $webPass $webPassHash } catch { Send-WebJson $Stream 400 @{ ok = $false; error = $_.Exception.Message }; return }
+    }
+    if ($wantScheduler) {
+      try {
+        $inst = Join-Path $PSScriptRoot "Install-TaskPilotScheduler.ps1"
+        $ps = Get-TaskPilotPowerShellCommand
+        $ia = @()
+        if ($onWindows) { $ia += @('-ExecutionPolicy','Bypass') }
+        $ia += @('-NoProfile','-File',$inst,'-Root',$Root,'-EveryMinutes',[string]$every,'-NoWeb','-NoRunner')
+        if (-not $wantUpdates) { $ia += '-NoSelfUpdate' }
+        [void](Invoke-TaskPilotProcess -FilePath $ps -Arguments $ia -WorkingDirectory $Root -TimeoutSeconds 60)
+      } catch { }
+    }
+    Send-WebJson $Stream 200 @{ ok = $true; everyMinutes = $every; scheduler = $wantScheduler; keepAwake = $wantAwake; web = $wantWeb; webAuth = $(if ($authResult) { [bool]$authResult.auth } else { $authEnabled }); runner = $wantRunner; updates = $wantUpdates; lines = @() }
     return
   }
   if ($path -eq "/api/agent-status") {
