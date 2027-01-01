@@ -528,7 +528,7 @@ function Handle-Request($Stream, $Req) {
     if ($reqObj.PSObject.Properties.Name -contains "baseHash") { $baseHash = [string]$reqObj.baseHash }
     $newBlock = Get-TaskBlock $html
     if ($null -eq $newBlock) { Send-Json $Stream 400 @{ ok = $false; error = "task JSON block missing from html" }; return }
-    try { $null = ($newBlock | ConvertFrom-Json) } catch { Send-Json $Stream 400 @{ ok = $false; error = "task JSON block is not valid JSON" }; return }
+    try { $newData = $newBlock | ConvertFrom-Json; Test-TaskPilotBoardIntegrity $newData | Out-Null } catch { Send-Json $Stream 400 @{ ok = $false; error = ("task JSON block invalid: " + $_.Exception.Message) }; return }
     if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     $writeLock = New-Object System.Threading.Mutex($false, "Local\TaskPilotBoardWrite")
     $writeLocked = $false
@@ -554,16 +554,8 @@ function Handle-Request($Stream, $Req) {
           $snapName = "index-" + $stamp + "-" + $n + ".html"
           $n++
         }
-        Write-Utf8NoBom (Join-Path $snapDir $snapName) $current
-        try {
-          $tmp = Join-Path $Root ("System/Temp/index-" + [guid]::NewGuid().ToString("N") + ".html")
-          $tmpDir = Split-Path -Parent $tmp
-          if (-not (Test-Path -LiteralPath $tmpDir)) { [void](New-Item -ItemType Directory -Path $tmpDir -Force) }
-          Write-Utf8NoBom $tmp $html
-          Move-Item -LiteralPath $tmp -Destination $indexPath -Force
-        } catch {
-          Write-Utf8NoBom $indexPath $html
-        }
+        Write-TaskPilotFileAtomic (Join-Path $snapDir $snapName) $current
+        Write-TaskPilotBoardVerified $indexPath $html $current
         $snapRel = "System/Archive/index-snapshots/" + $snapName
       }
       $savedHtml = if ($current -ne $html) { $html } else { $current }

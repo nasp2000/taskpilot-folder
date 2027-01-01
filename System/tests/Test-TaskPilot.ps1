@@ -621,7 +621,15 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).paused -eq $true) "agent-status reports paused flag"
   $r1 = Invoke-Http "POST" ($base + "/api/agent-pause") $ax '{"paused":false}'
   Test-Ok ($r1.Status -eq 200 -and ($r1.Text | ConvertFrom-Json).paused -eq $false) "bridge agent-pause resumes"
-  Start-Sleep -Milliseconds 1500
+  $t2done = $false
+  for ($i = 0; $i -lt 80; $i++) {
+    $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+    $tp2b = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T2" })[0]
+    if ($tp2b.state -eq "DONE") { $t2done = $true; break }
+    Start-Sleep -Milliseconds 500
+  }
+  Test-Ok $t2done "resume runs queued task T2"
+  Start-Sleep -Milliseconds 500
   [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Cancel task","folder":"Excel","request":"x","agent":"opencode","model":"slow-model"}'))
   [void](Invoke-Http "POST" ($base + "/api/agent-run") $ax '{"taskId":"T3"}')
   $started = $false
@@ -873,6 +881,45 @@ Write-Output ("history=" + ([bool]($null -ne $h.health -and @($h.localBackups).C
   Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "folder=1" -and $res.StdOut -match "nested=1" -and $res.StdOut -match "file=hello.txt") "folder browser lists folders and files"
   Test-Ok ($res.StdOut -match "backup=True" -and $res.StdOut -match "restored=True" -and $res.StdOut -match "safety=True") "backup and restore recover the board with safety backup"
   Test-Ok ($res.StdOut -match "history=True") "history exposes health, snapshots and local backups"
+}
+
+Test-Run "Board integrity, atomic writes and recovery (native)" {
+  $r = New-TempRoot
+  $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Keep A","folder":"Test","request":"x"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Keep B","folder":"Test","request":"x"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T1", "-Json", '{"lastProgress":"second save"}'))
+  $idx = Join-Path $r "System/index.html"
+  $before = [System.IO.File]::ReadAllText($idx, [System.Text.Encoding]::UTF8)
+  $res = Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "list")
+  Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).count -eq 2) "board accepts valid task JSON"
+  [System.IO.File]::WriteAllText($idx, "<!DOCTYPE html><html><body>corrupt", (New-Object System.Text.UTF8Encoding($false)))
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "list")
+  Test-Ok ($res.ExitCode -ne 0) "corrupt or truncated board is rejected on read"
+  $probe = Join-Path $r "probe-recovery.ps1"
+  Write-TestText $probe @'
+. (Join-Path $PSScriptRoot "System/scripts/TaskPilot-Core.ps1")
+$r = $PSScriptRoot
+$dup = '{"nextId":3,"tasks":[{"id":"T1","state":"NEW"},{"id":"T1","state":"NEW"}]}' | ConvertFrom-Json
+try { Test-TaskPilotBoardIntegrity $dup | Out-Null; Write-Output "dup=bad" } catch { Write-Output "dup=ok" }
+$next = '{"nextId":1,"tasks":[{"id":"T1","state":"NEW"}]}' | ConvertFrom-Json
+try { Test-TaskPilotBoardIntegrity $next | Out-Null; Write-Output "next=bad" } catch { Write-Output "next=ok" }
+$state = '{"nextId":2,"tasks":[{"id":"T1","state":"BOGUS"}]}' | ConvertFrom-Json
+try { Test-TaskPilotBoardIntegrity $state | Out-Null; Write-Output "state=bad" } catch { Write-Output "state=ok" }
+$ap = Join-Path $r "atomic-check.txt"
+Write-TaskPilotFileAtomic $ap "atomic-content"
+$left = @(Get-ChildItem -LiteralPath $r -Filter ".atomic-check*" -Force -ErrorAction SilentlyContinue).Count
+Write-Output ("atomic=" + ([bool](([System.IO.File]::ReadAllText($ap) -eq "atomic-content") -and $left -eq 0)))
+$rec = Repair-TaskPilotBoardFromSnapshot $r
+$b = Read-TaskPilotBoard $r
+Write-Output ("recovered=" + ([bool]($rec.ok -and @(Get-TaskPilotTasks $b.Data).Count -eq 2)))
+'@
+  $pr = Invoke-TestScript $probe @()
+  Test-Ok ($pr.ExitCode -eq 0 -and $pr.StdOut -match "dup=ok" -and $pr.StdOut -match "next=ok" -and $pr.StdOut -match "state=ok") "board integrity rejects duplicates, bad nextId and invalid states"
+  Test-Ok ($pr.StdOut -match "atomic=True") "atomic file write leaves no temp residue"
+  Test-Ok ($pr.StdOut -match "recovered=True") "board can be recovered from latest valid snapshot after corruption"
+  $res = Invoke-TestScript $mcp @("-Root", $r, "-Command", "list")
+  Test-Ok ($res.ExitCode -eq 0 -and ($res.StdOut | ConvertFrom-Json).count -eq 2) "recovered board is readable by MCP"
 }
 
 Test-Run "Portable paths with spaces/apostrophe and tools policy" {

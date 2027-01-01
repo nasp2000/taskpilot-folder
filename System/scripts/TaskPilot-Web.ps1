@@ -389,7 +389,7 @@ function Handle-WebRequest($Stream, $Req) {
     if ([string]::IsNullOrWhiteSpace($html)) { Send-WebJson $Stream 400 @{ ok = $false; error = "html required" }; return }
     $newBlock = Get-TaskBlock $html
     if ($null -eq $newBlock) { Send-WebJson $Stream 400 @{ ok = $false; error = "html has no task JSON block" }; return }
-    try { $null = $newBlock | ConvertFrom-Json } catch { Send-WebJson $Stream 400 @{ ok = $false; error = "task JSON block is not valid JSON" }; return }
+    try { $newData = $newBlock | ConvertFrom-Json; Test-TaskPilotBoardIntegrity $newData | Out-Null } catch { Send-WebJson $Stream 400 @{ ok = $false; error = ("task JSON block invalid: " + $_.Exception.Message) }; return }
     if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
     $writeLock = New-Object System.Threading.Mutex($false, "Local\TaskPilotBoardWrite")
     $writeLocked = $false
@@ -412,17 +412,9 @@ function Handle-WebRequest($Stream, $Req) {
         $snapName = "index-" + $stamp + ".html"
         $n = 2
         while (Test-Path -LiteralPath (Join-Path $snapDir $snapName)) { $snapName = "index-" + $stamp + "-" + $n + ".html"; $n++ }
-        Write-Utf8NoBom (Join-Path $snapDir $snapName) $current
+        Write-TaskPilotFileAtomic (Join-Path $snapDir $snapName) $current
         $snapRel = "System/Archive/index-snapshots/" + $snapName
-        $tmp = Join-Path $Root ("System/Temp/index-" + [Guid]::NewGuid().ToString("N") + ".html")
-        $tmpDir = Join-Path $Root "System/Temp"
-        if (-not (Test-Path -LiteralPath $tmpDir)) { [void](New-Item -ItemType Directory -Force -Path $tmpDir) }
-        Write-Utf8NoBom $tmp $html
-        try {
-          Move-Item -LiteralPath $tmp -Destination $indexPath -Force
-        } catch {
-          try { [System.IO.File]::WriteAllText($indexPath, $html, (New-Object System.Text.UTF8Encoding($false))) } finally { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
-        }
+        Write-TaskPilotBoardVerified $indexPath $html $current
         $updated = $true
       }
       $savedHtml = if ($updated) { $html } else { $current }

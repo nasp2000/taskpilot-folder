@@ -11,6 +11,45 @@ function Write-TaskPilotUtf8([string]$Path, [string]$Text) {
   if ($dir -and -not (Test-Path -LiteralPath $dir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
   [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
 }
+function Write-TaskPilotFileAtomic([string]$Path, [string]$Text) {
+  $dir = Split-Path -Parent $Path
+  if ($dir -and -not (Test-Path -LiteralPath $dir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
+  $tmp = Join-Path $dir ('.' + (Split-Path -Leaf $Path) + '.tmp-' + [guid]::NewGuid().ToString('N'))
+  $ok = $false
+  try {
+    $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes([string]$Text)
+    $fs = New-Object System.IO.FileStream($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) } finally { $fs.Dispose() }
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+      try {
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+          try { [System.IO.File]::Replace($tmp, $Path, $null) }
+          catch { Move-Item -LiteralPath $tmp -Destination $Path -Force }
+        } else {
+          [System.IO.File]::Move($tmp, $Path)
+        }
+        $ok = $true
+        break
+      } catch {
+        if ($attempt -eq 3) { throw }
+        Start-Sleep -Milliseconds (100 * $attempt)
+      }
+    }
+  } finally {
+    if (-not $ok -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+  }
+}
+function Write-TaskPilotBoardVerified([string]$Path, [string]$Html, [string]$RollbackHtml) {
+  try {
+    Write-TaskPilotFileAtomic $Path $Html
+    $after = Read-TaskPilotUtf8 $Path
+    if ($after -ne $Html) { throw 'post-write verification failed' }
+  } catch {
+    $err = $_.Exception.Message
+    if ($RollbackHtml) { try { Write-TaskPilotFileAtomic $Path $RollbackHtml } catch { } }
+    throw ('board write failed (rollback attempted): ' + $err)
+  }
+}
 function Get-TaskPilotToday {
   return (Get-Date).ToString('yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
 }
@@ -57,12 +96,36 @@ function Read-TaskPilotBoard([string]$Root) {
   $block = $m.Groups[1].Value
   $data = $block | ConvertFrom-Json
   if ($null -eq $data) { throw ('invalid task JSON in ' + $indexPath) }
+  Test-TaskPilotBoardIntegrity $data | Out-Null
   return [pscustomobject]@{ Root = $Root; IndexPath = $indexPath; Html = $html; Match = $m; Block = $block; Data = $data }
 }
 function ConvertTo-TaskPilotBlock($Data) {
   $json = ConvertTo-Json -InputObject $Data -Depth 40
   # Keep the JSON safe inside the HTML <script> element.
   return ($json -replace '<', '\u003c')
+}
+function Test-TaskPilotBoardIntegrity($Data) {
+  if ($null -eq $Data) { throw 'board integrity: empty task data' }
+  $tasksProp = $Data.PSObject.Properties['tasks']
+  if ($null -eq $tasksProp -or $null -eq $tasksProp.Value) { throw 'board integrity: tasks array missing' }
+  $next = 1
+  try { $next = [int](Get-TaskPilotProp $Data 'nextId' 1) } catch { throw 'board integrity: nextId is not a number' }
+  if ($next -lt 1) { throw 'board integrity: nextId must be at least 1' }
+  $seen = @{}
+  $maxId = 0
+  foreach ($t in @(Get-TaskPilotTasks $Data)) {
+    $id = [string](Get-TaskPilotProp $t 'id' '')
+    if ($id -notmatch '^T[0-9]+$') { throw ("board integrity: invalid task id '" + $id + "'") }
+    $key = $id.ToLowerInvariant()
+    if ($seen.ContainsKey($key)) { throw ('board integrity: duplicate task id ' + $id) }
+    $seen[$key] = $true
+    $num = [int]$id.Substring(1)
+    if ($num -gt $maxId) { $maxId = $num }
+    $st = [string](Get-TaskPilotProp $t 'state' '')
+    if ($script:TaskPilotStates -notcontains $st) { throw ('board integrity: task ' + $id + ' has invalid state ' + $st) }
+  }
+  if ($next -le $maxId) { throw ('board integrity: nextId ' + $next + ' must be greater than max task id T' + $maxId) }
+  return $true
 }
 
 function Get-TaskPilotTasks($Data) {
@@ -594,7 +657,7 @@ function Get-TaskPilotAgentModels([string]$RootPath, [string]$AgentId) {
   if (-not $exe) { throw ("command not found for agent " + $AgentId) }
   $argsList = @()
   foreach ($a in @(Get-TaskPilotProp $agent 'modelsArgs' @('models'))) { $argsList += [string]$a }
-  $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argsList -WorkingDirectory $RootPath -TimeoutSeconds 20
+  $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argsList -WorkingDirectory $RootPath -TimeoutSeconds 60
   if ($res.TimedOut -or $res.ExitCode -ne 0) { throw ("models command failed (exit " + $res.ExitCode + "): " + (($res.StdErr + " " + $res.StdOut).Trim())) }
   $models = New-Object System.Collections.ArrayList
   foreach ($line in [regex]::Split($res.StdOut, '\r?\n')) {
@@ -624,6 +687,7 @@ function Invoke-TaskPilotBoardTransaction {
     $tx = Read-TaskPilotBoard $Root
     $res = & $Mutator $tx.Data $Context
     Set-TaskPilotProp $tx.Data 'updated' (Get-TaskPilotToday)
+    Test-TaskPilotBoardIntegrity $tx.Data | Out-Null
     $newBlock = ConvertTo-TaskPilotBlock $tx.Data
     $snapRel = ''
     $changed = $false
@@ -637,15 +701,11 @@ function Invoke-TaskPilotBoardTransaction {
         $snapName = 'index-' + $stamp + '-' + $i + '.html'
         $i++
       }
-      Write-TaskPilotUtf8 (Join-Path $snapDir $snapName) $tx.Html
+      Write-TaskPilotFileAtomic (Join-Path $snapDir $snapName) $tx.Html
       $snapRel = 'System/Archive/index-snapshots/' + $snapName
       $g = $tx.Match.Groups[1]
       $newHtml = $tx.Html.Substring(0, $g.Index) + $newBlock + $tx.Html.Substring($g.Index + $g.Length)
-      $tmpDir = Join-Path (Join-Path $Root 'System') 'Temp'
-      if (-not (Test-Path -LiteralPath $tmpDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $tmpDir) }
-      $tmp = Join-Path $tmpDir ('index-' + [guid]::NewGuid().ToString('N') + '.tmp')
-      Write-TaskPilotUtf8 $tmp $newHtml
-      try { Move-Item -LiteralPath $tmp -Destination $tx.IndexPath -Force } catch { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { }; throw }
+      Write-TaskPilotBoardVerified $tx.IndexPath $newHtml $tx.Html
       $changed = $true
     }
     return [pscustomobject]@{ Result = $res; Snapshot = $snapRel; Changed = $changed }
@@ -717,6 +777,25 @@ function Get-TaskPilotFolderZipBytes([string]$Root, [string]$Kind, [string]$RelP
     [System.IO.Compression.ZipFile]::CreateFromDirectory($target, $tmp, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     return [pscustomobject]@{ Name = (($k + "-" + ($rel -replace '/','-') + ".zip")).TrimStart('-'); Bytes = [System.IO.File]::ReadAllBytes($tmp) }
   } finally { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
+}
+
+function Repair-TaskPilotBoardFromSnapshot([string]$Root) {
+  $indexPath = Join-Path $Root 'System/index.html'
+  $snapDir = Get-TaskPilotSnapshotRoot $Root
+  if (-not (Test-Path -LiteralPath $snapDir -PathType Container)) { throw 'no board snapshots available' }
+  $snaps = @(Get-ChildItem -LiteralPath $snapDir -Filter 'index-*.html' -File -ErrorAction SilentlyContinue | Sort-Object @{ Expression = { $_.LastWriteTime }; Descending = $true }, @{ Expression = { if ($_.Name -match '-(\d+)\.html$') { [int]$Matches[1] } else { 0 } }; Descending = $true })
+  foreach ($sn in $snaps) {
+    try {
+      $html = Read-TaskPilotUtf8 $sn.FullName
+      $m = Get-TaskPilotBlockMatch $html
+      if (-not $m.Success) { continue }
+      $data = $m.Groups[1].Value | ConvertFrom-Json
+      Test-TaskPilotBoardIntegrity $data | Out-Null
+      Write-TaskPilotBoardVerified $indexPath $html ''
+      return [ordered]@{ ok = $true; snapshot = $sn.Name; recoveredAt = (Get-TaskPilotNowText) }
+    } catch { continue }
+  }
+  throw 'no valid board snapshot found'
 }
 
 function Get-TaskPilotHistory([string]$Root) {
