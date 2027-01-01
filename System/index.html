@@ -2164,6 +2164,21 @@
       '<p class="v">' + esc(value) + '</p></div>';
   }
 
+  function shortTaskTitle(title, requester) {
+    var t = String(title || '').trim();
+    if (!t) return '';
+    var rn = String(requester || '').replace(/<[^>]*>/g, '').trim();
+    if (rn && t.toLowerCase().indexOf(rn.toLowerCase()) === 0) {
+      var rest = t.substring(rn.length).replace(/^\s*/, '');
+      var pfx = rest.match(/^[—–:-]\s*/);
+      if (pfx) rest = rest.substring(pfx[0].length).trim();
+      if (rest) t = rest;
+    }
+    var m = t.match(/^(.*?)\s+[—–]\s+/);
+    if (m && m[1].trim()) t = m[1].trim();
+    if (t.length > 60) t = t.substring(0, 57).trim() + '...';
+    return t;
+  }
   function policyShort(v) {
     return String(v || 'free_daily').toLowerCase() === 'paid' ? 'Paid (Go)' : 'Free daily';
   }
@@ -2552,7 +2567,7 @@
     if (!$('#f-agent-fld').classList.contains('hidden')) chosenAgent = $('#f-agent').value || chosenAgent;
     else if (id) { var prevT = findTask(id); if (prevT && prevT.agent) chosenAgent = prevT.agent; }
     var fields = {
-      title: title,
+      title: shortTaskTitle(title, $('#f-requester').value.trim()),
       template: tplId,
       fields: tplFields,
       sites: tplSites,

@@ -320,6 +320,8 @@ $script:RunnerFinish = {
   Set-TaskPilotProp $task 'state' $state
   Set-TaskPilotProp $task 'updatedAt' $now
   Set-TaskPilotProp $task 'checkpointReady' $false
+  $sessNew = [string]$ctx.session
+  if ($sessNew) { Set-TaskPilotProp $task 'session' $sessNew }
   Set-TaskPilotProp $task 'retryAfter' $(if ($ctx.retryAfter) { [string]$ctx.retryAfter } else { '' })
   if ($ctx.success) {
     Set-TaskPilotProp $task 'missing' ''
@@ -368,6 +370,20 @@ function Get-RunnerCandidates {
   return $out.ToArray()
 }
 
+function Get-RunnerSessionId([string]$Text) {
+  if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
+  foreach ($line in ($Text -split "`r?`n")) {
+    $t = $line.Trim()
+    $i = $t.IndexOf('{'); if ($i -lt 0) { continue }
+    try { $ev = $t.Substring($i) | ConvertFrom-Json } catch { continue }
+    $sid = [string](Get-TaskPilotProp $ev 'sessionID' '')
+    if (-not $sid) { $part = Get-TaskPilotProp $ev 'part' $null; if ($null -ne $part) { $sid = [string](Get-TaskPilotProp $part 'sessionID' '') } }
+    if ($sid -match '^ses_[A-Za-z0-9_-]+$') { return $sid }
+  }
+  $m = [regex]::Match($Text, '"sessionID"\s*:\s*"(ses_[A-Za-z0-9_-]+)"')
+  if ($m.Success) { return $m.Groups[1].Value }
+  return ''
+}
 function Get-RunnerUsage([string]$StdOut) {
   $res = [ordered]@{ costUsd = $null; tokensInput = 0; tokensOutput = 0; tokensReasoning = 0; tokensCacheRead = 0; tokensCacheWrite = 0; found = $false }
   if ([string]::IsNullOrWhiteSpace($StdOut)) { return $null }
@@ -449,7 +465,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   if ($session) {
     foreach ($a in @(Get-TaskPilotProp $Agent 'sessionArgs' @())) { $argList += ([string]$a).Replace('{session}', $session) }
   }
-  $titleText = "$id - " + [string](Get-TaskPilotProp $Task 'title' '')
+  $titleText = "$id - " + (ConvertTo-TaskPilotShortTitle ([string](Get-TaskPilotProp $Task 'title' '')) ([string](Get-TaskPilotProp $Task 'requester' '')))
   foreach ($a in @(Get-TaskPilotProp $Agent 'titleArgs' @())) { $argList += ([string]$a).Replace('{title}', $titleText) }
   $argList += $prompt
   if ($DryRun) {
@@ -485,6 +501,8 @@ function Invoke-RunnerTask($Task, $Agent) {
   $logRel = "System/logs/runs/" + $id + "-" + $stamp + ".log"
   $logText = "Task: $id`nAgent: $agentName`nModel: $model`nExecutable: $exe`nStarted: " + (Get-RunnerNowText) + "`nElapsedSeconds: " + $elapsedSec + "`nExitCode: " + $res.ExitCode + "`nTimedOut: " + $res.TimedOut + "`nCanceled: " + $res.Canceled + "`n`n--- PROMPT ---`n$prompt`n`n--- STDOUT ---`n" + $res.StdOut + "`n--- STDERR ---`n" + $res.StdErr + "`n"
   Write-TaskPilotUtf8 (Join-Path $Root $logRel) $logText
+  $capturedSession = Get-RunnerSessionId (([string]$res.StdOut) + "`n" + ([string]$res.StdErr))
+  if (-not $capturedSession) { $capturedSession = [string]$session }
   $usage = Get-RunnerUsage ([string]$res.StdOut)
   $validation = if ((-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0)) { Test-RunnerResult $Root $Task } else { [pscustomobject]@{ Ok = $true; Reason = ''; Files = @() } }
   $validationOk = [bool]$validation.Ok
@@ -547,7 +565,7 @@ function Invoke-RunnerTask($Task, $Agent) {
       }
     }
   }
-  [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = $newState; success = $success; missing = $missing; message = $lastMsg; output = $outputVal; retryAfter = $retryAfter })
+  [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = $newState; success = $success; missing = $missing; message = $lastMsg; output = $outputVal; retryAfter = $retryAfter; session = $capturedSession })
   [void](Sync-TaskPilotHandovers -Root $Root)
   try {
     $nd = Join-Path (Join-Path (Join-Path $Root "System") "state") "hermes"

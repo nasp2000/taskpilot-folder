@@ -186,6 +186,25 @@ function Get-TaskPilotNextId($Data) {
   Set-TaskPilotProp $Data 'nextId' ($max + 1)
   return ('T' + $max)
 }
+function ConvertTo-TaskPilotShortTitle([string]$Title, [string]$Requester = "") {
+  $t = ([string]$Title).Trim()
+  if (-not $t) { return '' }
+  if ($Requester) {
+    $rName = (([string]$Requester) -replace '<[^>]*>', '').Trim()
+    if ($rName -and $t.StartsWith($rName, [System.StringComparison]::OrdinalIgnoreCase)) {
+      $rest = $t.Substring($rName.Length).TrimStart()
+      if ($rest -match '^[—–:-]\s*') { $rest = $rest.Substring($Matches[0].Length).Trim() }
+      if ($rest) { $t = $rest }
+    }
+  }
+  $m = [regex]::Match($t, '\s+[—–]\s+')
+  if ($m.Success) {
+    $head = $t.Substring(0, $m.Index).Trim()
+    if ($head) { $t = $head }
+  }
+  if ($t.Length -gt 60) { $t = $t.Substring(0, 57).TrimEnd() + '...' }
+  return $t
+}
 function ConvertTo-TaskPilotCleanFolder([string]$Folder) {
   if ([string]::IsNullOrWhiteSpace($Folder)) { return '' }
   $parts = @()
@@ -222,6 +241,8 @@ function New-TaskPilotTask($Data, [hashtable]$Props, [string]$RootPath = "") {
   $folder = ConvertTo-TaskPilotCleanFolder ([string]$(if ($Props.ContainsKey('folder')) { $Props['folder'] } else { '' }))
   $notBefore = if ($Props.ContainsKey('notBefore') -and $Props['notBefore']) { [string]$Props['notBefore'] } else { '' }
   $requester = if ($Props.ContainsKey('requester') -and $Props['requester']) { [string]$Props['requester'] } else { '' }
+  $title = ConvertTo-TaskPilotShortTitle $title $requester
+  if ([string]::IsNullOrWhiteSpace($title)) { throw 'title is required' }
   $tools = if ($Props.ContainsKey('tools') -and $Props['tools']) { [string]$Props['tools'] } else { '' }
   $request = if ($Props.ContainsKey('request') -and $Props['request']) { [string]$Props['request'] } else { '' }
   $criteria = if ($Props.ContainsKey('criteria') -and $Props['criteria']) { [string]$Props['criteria'] } else { '' }
