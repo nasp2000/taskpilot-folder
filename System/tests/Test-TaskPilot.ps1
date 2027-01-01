@@ -286,7 +286,7 @@ Write-Output "fake ok"
   Test-Ok ($task.state -eq "DONE" -and $task.output -eq "Excel/T1_out.txt" -and $task.attempts -eq 1) "runner updates state/output/attempts"
   Test-Ok (Test-Path -LiteralPath (Join-Path $r "Done/Excel/T1.handover.md")) "runner DONE creates handover"
   $argsText = Get-Content -Raw -LiteralPath (Join-Path $r "System/fake-args.txt")
-  Test-Ok ($argsText -match "run --model provider/model-a --session ses_test123 --title TaskPilot T1 - Run me") "runner passes CLI args without shell (model/session/title)"
+  Test-Ok ($argsText -match "run --model provider/model-a --session ses_test123 --title T1 - Run me") "runner passes CLI args without shell (model/session/title)"
   $logDir = Join-Path $r "System/logs/runs"
   $logs = @(Get-ChildItem -LiteralPath $logDir -Filter "*.log" | Sort-Object LastWriteTime)
   Test-Ok ($logs.Count -ge 1) "runner writes per-task log"

@@ -421,7 +421,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   if ($session) {
     foreach ($a in @(Get-TaskPilotProp $Agent 'sessionArgs' @())) { $argList += ([string]$a).Replace('{session}', $session) }
   }
-  $titleText = "TaskPilot $id - " + [string](Get-TaskPilotProp $Task 'title' '')
+  $titleText = "$id - " + [string](Get-TaskPilotProp $Task 'title' '')
   foreach ($a in @(Get-TaskPilotProp $Agent 'titleArgs' @())) { $argList += ([string]$a).Replace('{title}', $titleText) }
   $argList += $prompt
   if ($DryRun) {
