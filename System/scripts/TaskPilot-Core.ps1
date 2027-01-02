@@ -569,6 +569,7 @@ function Invoke-TaskPilotProcess {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $FilePath
   $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
   $psi.CreateNoWindow = $true
@@ -589,6 +590,7 @@ function Invoke-TaskPilotProcess {
     $psi.Arguments = ($quoted -join ' ')
   }
   $p = [System.Diagnostics.Process]::Start($psi)
+  try { $p.StandardInput.Close() } catch { }
   $outTask = $p.StandardOutput.ReadToEndAsync()
   $errTask = $p.StandardError.ReadToEndAsync()
   $ms = [Math]::Max(1000, [int]$TimeoutSeconds * 1000)
@@ -691,24 +693,38 @@ function Get-TaskPilotPowerShellCommand {
   return 'pwsh'
 }
 function Start-TaskPilotDetached([string]$FilePath, [string[]]$Arguments, [string]$WorkingDirectory) {
+  $finalFile = $FilePath
+  $finalArgs = @($Arguments)
+  if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
+    try {
+      $setsid = Get-Command setsid -ErrorAction SilentlyContinue
+      if ($null -ne $setsid -and $setsid.Source) {
+        $finalFile = [string]$setsid.Source
+        $finalArgs = @($FilePath) + @($Arguments)
+      }
+    } catch { }
+  }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $FilePath
+  $psi.FileName = $finalFile
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true
   if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
   $usedArgList = $false
   try {
     if ($null -ne $psi.ArgumentList) {
-      foreach ($a in @($Arguments)) { [void]$psi.ArgumentList.Add([string]$a) }
+      foreach ($a in @($finalArgs)) { [void]$psi.ArgumentList.Add([string]$a) }
       $usedArgList = $true
     }
   } catch { $usedArgList = $false }
   if (-not $usedArgList) {
     $quoted = @()
-    foreach ($a in @($Arguments)) { $quoted += (ConvertTo-TaskPilotArgString ([string]$a)) }
+    foreach ($a in @($finalArgs)) { $quoted += (ConvertTo-TaskPilotArgString ([string]$a)) }
     $psi.Arguments = ($quoted -join ' ')
   }
-  return [System.Diagnostics.Process]::Start($psi)
+  $p = [System.Diagnostics.Process]::Start($psi)
+  try { $p.StandardInput.Close() } catch { }
+  return $p
 }
 function Start-TaskPilotRunnerBackground([string]$RootPath, [string]$TaskId = "", [switch]$Chain) {
   $runner = Join-Path (Join-Path (Join-Path $RootPath 'System') 'scripts') 'TaskPilot-Runner.ps1'

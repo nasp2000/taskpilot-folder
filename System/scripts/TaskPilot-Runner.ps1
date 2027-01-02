@@ -503,7 +503,8 @@ function Invoke-RunnerTask($Task, $Agent) {
   if (-not (Test-Path -LiteralPath $logDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $logDir) }
   $elapsedSec = [Math]::Max(0, [int]((Get-Date) - $runStarted).TotalSeconds)
   $logRel = "System/logs/runs/" + $id + "-" + $stamp + ".log"
-  $logText = "Task: $id`nAgent: $agentName`nModel: $model`nExecutable: $exe`nStarted: " + (Get-RunnerNowText) + "`nElapsedSeconds: " + $elapsedSec + "`nExitCode: " + $res.ExitCode + "`nTimedOut: " + $res.TimedOut + "`nCanceled: " + $res.Canceled + "`n`n--- PROMPT ---`n$prompt`n`n--- STDOUT ---`n" + $res.StdOut + "`n--- STDERR ---`n" + $res.StdErr + "`n"
+  $startedLog = $started.ToString("yyyy-MM-dd HH:mm:ss", $Inv)
+  $logText = "Task: $id`nAgent: $agentName`nModel: $model`nExecutable: $exe`nStarted: " + $startedLog + "`nElapsedSeconds: " + $elapsedSec + "`nExitCode: " + $res.ExitCode + "`nTimedOut: " + $res.TimedOut + "`nCanceled: " + $res.Canceled + "`n`n--- PROMPT ---`n$prompt`n`n--- STDOUT ---`n" + $res.StdOut + "`n--- STDERR ---`n" + $res.StdErr + "`n"
   Write-TaskPilotUtf8 (Join-Path $Root $logRel) $logText
   $capturedSession = Get-RunnerSessionId (([string]$res.StdOut) + "`n" + ([string]$res.StdErr))
   if (-not $capturedSession) { $capturedSession = [string]$session }

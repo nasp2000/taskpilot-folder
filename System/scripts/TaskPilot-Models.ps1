@@ -191,13 +191,16 @@ function Prioritize-TaskPilotRows($Rows, [string]$Wanted) {
 function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   if ($null -eq $Now) { $Now = Get-TaskPilotLisbonNow }
   $tid = [string](Get-TaskPilotProp $Task 'id' '')
-  $explicit = [string](Get-TaskPilotProp $Task 'model' '')
-  if ($explicit.Trim()) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $explicit.Trim(); Reason = "explicit model"; RetryAfterEpoch = 0 } }
+  $explicit = ([string](Get-TaskPilotProp $Task 'model' '')).Trim()
   $table = Get-TaskPilotModelTable $Root
   $policy = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'free_daily')).Trim().ToLowerInvariant()
   if ($policy -match '^pago$|^paid$|^go$') { $policy = "paid" } else { $policy = "free_daily" }
   if (-not $table.Found) {
+    if ($explicit) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $explicit; Reason = "explicit model"; RetryAfterEpoch = 0 } }
     return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = ""; Reason = "no model list configured"; RetryAfterEpoch = 0 }
+  }
+  if ($policy -eq "paid" -and $explicit) {
+    return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $explicit; Reason = "explicit model"; RetryAfterEpoch = 0 }
   }
   $modePath = Join-Path (Get-TaskPilotHermesStateDir $Root) "mode"
   $freeOnly = $false
@@ -232,6 +235,32 @@ function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   $ocPick = if ($ocRows.Count -gt 0) { $ocRows[0] } else { $null }
   $gPick = if ($gRows.Count -gt 0) { $gRows[0].Model } else { "" }
   $nPick = if ($nRows.Count -gt 0) { $nRows[0].Model } else { "" }
+  # free_daily: an explicit model is only a preference; use it only if it is a free-list model and
+  # still available, otherwise silently rotate the free tiers (never fall through to paid).
+  if ($explicit -and $policy -eq "free_daily") {
+    $exNorm = Resolve-TaskPilotModelId $table $explicit "free"
+    $hitModel = ""
+    foreach ($row in @($table.Free)) {
+      if ($row.Model -ieq $explicit -or $row.Id -ieq $explicit -or $row.Model -ieq $exNorm) { $hitModel = [string]$row.Model; break }
+    }
+    if (-not $hitModel) {
+      foreach ($row in @(Get-TaskPilotNvidiaModels $Root)) {
+        if ($row.Model -ieq $explicit -or $row.Id -ieq $explicit) { $hitModel = [string]$row.Model; break }
+      }
+    }
+    if ($hitModel) {
+      $hitProvider = Get-TaskPilotProvider $hitModel
+      $hitAvailable = $false
+      if ($hitProvider -eq "google") {
+        $hitAvailable = (@($gRows | Where-Object { $_.Model -ieq $hitModel }).Count -gt 0)
+      } elseif ($hitProvider -eq "nvidia") {
+        $hitAvailable = (@($nRows | Where-Object { $_.Model -ieq $hitModel }).Count -gt 0)
+      } else {
+        $hitAvailable = (($q.Class -ne "PAID") -and (-not $forcePaid) -and (-not $blockFree) -and (@($ocRows | Where-Object { $_.Model -ieq $hitModel }).Count -gt 0))
+      }
+      if ($hitAvailable) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $hitModel; Reason = "explicit free model"; RetryAfterEpoch = 0 } }
+    }
+  }
   $goPick = ""
   if ($goWanted) { $goPick = $goWanted } elseif (@($table.Go).Count -gt 0) { $goPick = [string]$table.Go[0].Model }
   if ($goPick -and (& $isPeakBlocked $goPick)) { $goPick = "" }

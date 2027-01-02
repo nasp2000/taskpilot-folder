@@ -953,6 +953,14 @@ Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T2")
   $qj = $q.StdOut | ConvertFrom-Json
   Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode-go/go-one") "paid task uses OpenCode Go when explicitly requested"
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Explicit paid under free daily","folder":"Z","request":"x","agent":"opencode","model":"opencode-go/go-one"}'))
+  $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T3")
+  $qj = $q.StdOut | ConvertFrom-Json
+  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "nvidia/nvidia-one") "free_daily ignores explicit paid model and keeps free rotation"
+  [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Explicit exhausted free","folder":"W","request":"x","agent":"opencode","model":"google/gem-one"}'))
+  $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T4")
+  $qj = $q.StdOut | ConvertFrom-Json
+  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "nvidia/nvidia-one") "free_daily rotates away from explicit exhausted free model"
   $el = (Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "eligible")).StdOut | ConvertFrom-Json
   Test-Ok (@($el.tasks).Count -ge 1) "eligible lists runnable task"
   $res = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "gate", "-GateAction", "acquire", "-Lane", "build", "-Id", "T1", "-ProcessId", [string]$PID)

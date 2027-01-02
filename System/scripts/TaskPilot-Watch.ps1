@@ -552,7 +552,11 @@ function Invoke-Scan {
     try {
       $before = @{}
       foreach ($ct in @($data.tasks)) { if ($null -ne $ct) { $before[[string]$ct.id] = [string]$ct.state + '|' + [string]$ct.claimedAt + '|' + [string]$ct.attempts } }
+      $cliWaitStart = Get-Date
       $chainProc = Start-TaskPilotRunnerBackground $Root "" -Chain
+      $chainPid = 0; try { if ($null -ne $chainProc) { $chainPid = [int]$chainProc.Id } } catch { }
+      Add-WatchLog ("- " + $nowText + " | cli chain started (tasks=" + ($cliPendingIds -join ',') + ", pid=" + $chainPid + ")")
+      $startedCliId = ""
       $deadline = (Get-Date).AddSeconds(180)
       while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 750
@@ -565,13 +569,16 @@ function Invoke-Scan {
             $ca = [string]$ct.agent
             if ([string]::IsNullOrWhiteSpace($ca) -or $ca -ieq 'copilot') { continue }
             $cur = [string]$ct.state + '|' + [string]$ct.claimedAt + '|' + [string]$ct.attempts
-            if ($cliPendingIds -contains $cid -and $before[$cid] -ne $cur) { $started = $true; break }
-            if (@('STARTED','IN_PROGRESS') -contains ([string]$ct.state).ToUpperInvariant() -and (Test-TaskPilotActiveClaim $Root $ct)) { $started = $true; break }
+            if ($cliPendingIds -contains $cid -and $before[$cid] -ne $cur) { $started = $true; $startedCliId = $cid; break }
+            if (@('STARTED','IN_PROGRESS') -contains ([string]$ct.state).ToUpperInvariant() -and (Test-TaskPilotActiveClaim $Root $ct)) { $started = $true; $startedCliId = $cid; break }
           }
         } catch { }
         if ($started) { break }
         try { if ($null -ne $chainProc -and $chainProc.HasExited) { break } } catch { }
       }
+      $cliWaited = [int][Math]::Round(((Get-Date) - $cliWaitStart).TotalSeconds)
+      if ($startedCliId) { Add-WatchLog ("- " + (Format-Local (Get-Date)) + " | cli started " + $startedCliId + " (" + $cliWaited + "s)") }
+      else { Add-WatchLog ("- " + (Format-Local (Get-Date)) + " | cli start wait ended without start (" + $cliWaited + "s)") }
       try { if ($null -ne $chainProc) { $chainProc.Dispose() } } catch { }
       try { $data = Get-TaskData } catch { }
     } catch {
