@@ -3124,6 +3124,22 @@
     }
     return cloneJson(local);
   }
+  function mergeTask3(baseTask, localTask, remoteTask) {
+    var merged = merge3(baseTask, localTask, remoteTask);
+    var rState = String(remoteTask.state || '').toUpperCase();
+    var lState = String(localTask.state || '').toUpperCase();
+    var bState = String(baseTask.state || '').toUpperCase();
+    var remoteClaim = String(remoteTask.claimedAt || '');
+    var baseClaim = String(baseTask.claimedAt || '');
+    var activeRemote = (rState === 'STARTED' || rState === 'IN_PROGRESS');
+    var staleQueue = (lState === 'NEW' || lState === 'REOPEN') && rState !== bState && (activeRemote || rState === 'DONE' || rState === 'REVIEW' || rState === 'BLOCKED' || rState === 'CANCELLED');
+    if ((activeRemote || staleQueue) && lState !== 'CANCELLED') {
+      ['state','attempts','failures','claimedAt','missing','output','checkpoint','checkpointReady','retryAfter','lastProgress','archivedAt','session','updatedAt'].forEach(function (k) {
+        if (hasOwn(remoteTask, k)) merged[k] = cloneJson(remoteTask[k]); else delete merged[k];
+      });
+    }
+    return merged;
+  }
   function mergeBoardData(base, local, remote) {
     base = normalizeBoardData(base); local = normalizeBoardData(local); remote = normalizeBoardData(remote);
     var out = merge3(base, local, remote);
@@ -3144,7 +3160,7 @@
         return;
       }
       if (!bb) { tasks.push(cloneJson(lt[id])); return; }
-      tasks.push(merge3(bt[id], lt[id], rt[id]));
+      tasks.push(mergeTask3(bt[id], lt[id], rt[id]));
     });
     out.tasks = tasks.map(normalizeTask);
     out.settings = normalizeSettings(out.settings);

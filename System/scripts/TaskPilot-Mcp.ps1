@@ -177,6 +177,15 @@ $script:MutatorUpdate = {
   $task = Get-TaskPilotTaskOrThrow $data (Get-TaskPilotArgString $ctx 'id')
   $allowed = @('state','lastProgress','missing','output','checkpoint','checkpointReady','attempts','failures','claimedAt','retryAfter','archivedAt')
   $oldState = [string](Get-TaskPilotProp $task 'state' '')
+  $oldClaimedAt = [string](Get-TaskPilotProp $task 'claimedAt' '')
+  $activeClaim = $false
+  if (@('STARTED','IN_PROGRESS') -contains $oldState.ToUpperInvariant()) { try { $activeClaim = Test-TaskPilotActiveClaim $Root $task } catch { $activeClaim = $false } }
+  if ($activeClaim -and $ctx.ContainsKey('state') -and (@('NEW','REOPEN') -contains ([string]$ctx['state']).ToUpperInvariant())) {
+    throw ('task ' + [string]$task.id + ' has an active claim since ' + $oldClaimedAt + '; wait for it to finish or cancel it first')
+  }
+  if ($activeClaim -and $ctx.ContainsKey('claimedAt') -and [string]::IsNullOrWhiteSpace([string]$ctx['claimedAt'])) {
+    throw ('task ' + [string]$task.id + ' has an active claim since ' + $oldClaimedAt + '; cannot clear claimedAt while running')
+  }
   $explicitAttempts = $false; $explicitFailures = $false
   $touched = 0
   foreach ($k in @($ctx.Keys)) {
