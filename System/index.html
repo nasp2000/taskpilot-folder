@@ -2658,6 +2658,10 @@
     setDirty(true);
     dlg.close();
     renderAll();
+    if (bridgeMode) {
+      if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
+      autoSaveNow();
+    }
     toast(existing ? 'Task ' + id + ' updated.' : 'Task created.');
   });
 
@@ -3668,7 +3672,9 @@
       toast('Save busy: board changed repeatedly. Try again.');
       return false;
     } catch (e) {
-      toast('Save failed: ' + (e && e.message ? e.message : String(e)));
+      var errMsg = e && e.message ? e.message : String(e);
+      if (dirtyEl) { dirtyEl.textContent = 'unsaved changes — save failed'; dirtyEl.title = errMsg; }
+      toast('Save failed: ' + errMsg);
       return false;
     }
   }
@@ -4024,7 +4030,9 @@
     if (autoSaving || !tabLockOk || !bridgeMode) return;
     autoSaving = true;
     var seqB = changeSeq;
+    if (dirtyEl && dirty) { dirtyEl.textContent = 'saving…'; dirtyEl.title = ''; }
     try { await saveViaBridge(seqB); } finally { autoSaving = false; }
+    if (dirtyEl && dirty) dirtyEl.textContent = 'unsaved changes';
     updateAutoSaveUI();
   }
 
