@@ -1138,12 +1138,16 @@ Test-Run "Log verdict tolerates ANSI colour codes" {
 `$f2 = Join-Path `$d 'plain.log'
 [System.IO.File]::WriteAllText(`$f2, "Error: something broke badly`n")
 `$v2 = Get-TaskPilotLogVerdict `$f2 'opencode'
+`$f3 = Join-Path `$d 'json-error.log'
+[System.IO.File]::WriteAllText(`$f3, '{"type":"error","timestamp":1,"error":{"type":"provider.go-active","message":"Free usage limit reached. Switch to an OpenCode Go model to keep going.","status":429}}' + "`n")
+`$v3 = Get-TaskPilotLogVerdict `$f3 'opencode'
 Write-Output ('ansi=' + `$v1.Verdict)
 Write-Output ('plain=' + `$v2.Verdict)
+Write-Output ('json=' + `$v3.Verdict)
 "@
   try {
     $res = Invoke-TestScript $probe @()
-    Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "ansi=FREE_LIMIT" -and $res.StdOut -match "plain=OK") "free limit verdict detected when CLI error line has ANSI colour codes"
+    Test-Ok ($res.ExitCode -eq 0 -and $res.StdOut -match "ansi=FREE_LIMIT" -and $res.StdOut -match "plain=OK" -and $res.StdOut -match "json=FREE_LIMIT") "free limit verdict detected for ANSI and JSON CLI error lines"
   } finally { [System.IO.File]::Delete($probe) }
 }
 

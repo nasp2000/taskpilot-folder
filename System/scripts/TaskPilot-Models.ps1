@@ -299,7 +299,7 @@ function Get-TaskPilotLogVerdict([string]$LogPath, [string]$Provider = "") {
   $authCtx = '(?:error|exception|401|unauthori[sz]ed|credential)'
   $freeRx = 'free usage exceeded|free usage limit reached|subscribe to (?:opencode )?go|OpenCode Go is active\. Switch to an OpenCode Go model|FreeLimitGoActiveError'
   $rateRx = 'rate limit exceeded|too many requests|quota exceeded|quota[_ ]exhausted|resource_exhausted|exceeded your current quota|http(?:/\d(?:\.\d)?)?\s+429\b|status(?:code)?\s*[:= ]\s*429\b|retry-after\s*[:= ]'
-  $runtimeCtx = 'stream error|level=error|AI_APICallError|error\.error=|^\s*Error:|HTTPError|HTTP/\d|status(?:code)?\s*[:= ]'
+  $runtimeCtx = 'stream error|level=error|AI_APICallError|error\.error=|^\s*Error:|HTTPError|HTTP/\d|status(?:code)?\s*[:= ]|"type"\s*:\s*"error"|"status"\s*:\s*"?[45]\d\d'
   $hit = ""; $verdict = "OK"
   foreach ($ln in $lines) {
     if ($ln -imatch $authRx -and $ln -imatch $authCtx) { $verdict = "AUTH_ERROR"; $hit = $ln; break }

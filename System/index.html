@@ -104,6 +104,11 @@
   .hist-row:hover { background: var(--accent-soft); }
   .hist-row .hname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .hist-row .hmeta { flex: 0 0 auto; color: var(--muted); font-size: 11.5px; }
+  .hist-more { margin-top: 2px; }
+  .hist-more > summary { cursor: pointer; list-style: none; padding: 5px 6px 1px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .hist-more > summary::-webkit-details-marker { display: none; }
+  .hist-more > summary::before { content: "▸ "; }
+  .hist-more[open] > summary::before { content: "▾ "; }
   .go-usage { text-align: right; color: #cfe0ff; font-size: 13px; padding-top: 0; line-height: 1.45; margin-left: auto; }
   .go-usage b { color: #fff; }
   .go-usage .go-warn { color: #ffd479; font-weight: 600; }
@@ -3783,19 +3788,26 @@
   var searchQuery = '';
   function renderHistory(data) {
     var body = $('#history-body'); if (!body) return;
+    var HIST_LIMIT = 4;
+    var capped = function (items, render) {
+      var all = (items || []).map(render);
+      if (all.length <= HIST_LIMIT) return all.join('');
+      return all.slice(0, HIST_LIMIT).join('') + '<details class="hist-more"><summary>Show ' + (all.length - HIST_LIMIT) + ' more</summary>' + all.slice(HIST_LIMIT).join('') + '</details>';
+    };
+    var titleOf = function (label, items) { var n = (items || []).length; return '<h3>' + esc(label) + (n ? ' (' + n + ')' : '') + '</h3>'; };
     var rows = function (items, kind, empty) {
       if (!items || !items.length) return '<div class="hint">' + esc(empty) + '</div>';
-      return items.map(function (x) {
+      return capped(items, function (x) {
         return '<button type="button" class="hist-row" data-hist-kind="' + esc(kind) + '" data-hist-path="' + esc(x.name) + '" data-hist-name="' + esc(x.name) + '" title="Download ' + esc(x.name) + '"><span class="hname">' + esc(x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + (x.size !== undefined ? ' · ' + fmtFileSize(x.size) : '') + '</span></button>';
-      }).join('');
+      });
     };
     var h = data.health || {}; var hTasks = h.tasks ? Object.keys(h.tasks).map(function (k) { return k + ': ' + h.tasks[k]; }).join(' · ') : '—';
     var hRunner = h.runner ? (h.runner.taskId || '—') + ' ' + (h.runner.state || '') : 'no run yet';
     var hQuota = h.quota || 'FREE/no quota state';
     var hHold = (h.cooldown || []).length ? (h.cooldown.length + ' active: ' + h.cooldown.map(function (x) { return x.scope + ' (' + x.reason + ')'; }).join(', ')) : 'none';
-    var notifRows = (data.notifications || []).length ? data.notifications.map(function (x) {
+    var notifRows = (data.notifications || []).length ? capped(data.notifications, function (x) {
       return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc((x.event || '') + ' ' + (x.taskId || '') + ' · ' + (x.title || '').slice(0, 40) + ' · ' + (x.message || '').slice(0, 90)) + '</span><span class="hmeta">' + esc(x.at || '') + '</span></div>';
-    }).join('') : '<div class="hint">No notification events yet.</div>';
+    }) : '<div class="hint">No notification events yet.</div>';
     var metricAgents = (data.metrics && data.metrics.agents) || [];
     var fmtSecs = function (n) { n = Number(n) || 0; if (n < 60) return n.toFixed(1) + 's'; var mm = Math.floor(n / 60); return mm + 'm ' + Math.round(n - mm * 60) + 's'; };
     var metricRows = metricAgents.length ? metricAgents.map(function (a) {
@@ -3807,16 +3819,19 @@
       modelLine('tasks', hTasks) + modelLine('runner', hRunner + (h.paused ? ' · PAUSED' : '')) + modelLine('quota', hQuota) + modelLine('holds', hHold) +
       modelLine('last update', h.update ? ((h.update.commit || '?') + ' · ' + (h.update.updatedAt || h.update.lastChecked || '')) : '—') +
       '</div></div>';
-    var localRows = (data.localBackups || []).length ? data.localBackups.map(function (x) {
+    var localRows = (data.localBackups || []).length ? capped(data.localBackups, function (x) {
       return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + ' · ' + esc(String(x.files || 0)) + ' files</span><button type="button" class="btn sm" data-restore-name="' + esc(x.name) + '" title="Restore this backup">Restore</button></div>';
-    }).join('') : '<div class="hint">No local backups yet.</div>';
+    }) : '<div class="hint">No local backups yet.</div>';
+    var backupRows = (data.backups || []).length ? capped(data.backups, function (x) {
+      return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(x.kind + '/' + x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + '</span></div>';
+    }) : '<div class="hint">No backups yet.</div>';
     body.innerHTML = healthHtml + metricsHtml +
-      '<div class="hist-card"><h3>Events</h3>' + notifRows + '</div>' +
-      '<div class="hist-card"><h3>Local backups</h3>' + localRows + '</div>' +
-      '<div class="hist-card"><h3>Board snapshots</h3>' + rows(data.snapshots, 'snapshot', 'No snapshots yet.') + '</div>' +
-      '<div class="hist-card"><h3>Handovers</h3>' + rows(data.handovers, 'handover', 'No handovers yet.') + '</div>' +
-      '<div class="hist-card"><h3>Logs</h3>' + rows(data.logs, 'log', 'No logs yet.') + '</div>' +
-      '<div class="hist-card"><h3>Backups</h3>' + ((data.backups || []).length ? data.backups.map(function (x) { return '<div class="hist-row" style="cursor:default"><span class="hname">' + esc(x.kind + '/' + x.name) + '</span><span class="hmeta">' + esc(x.modified || '') + '</span></div>'; }).join('') : '<div class="hint">No backups yet.</div>') + '</div>';
+      '<div class="hist-card">' + titleOf('Events', data.notifications) + notifRows + '</div>' +
+      '<div class="hist-card">' + titleOf('Local backups', data.localBackups) + localRows + '</div>' +
+      '<div class="hist-card">' + titleOf('Board snapshots', data.snapshots) + rows(data.snapshots, 'snapshot', 'No snapshots yet.') + '</div>' +
+      '<div class="hist-card">' + titleOf('Handovers', data.handovers) + rows(data.handovers, 'handover', 'No handovers yet.') + '</div>' +
+      '<div class="hist-card">' + titleOf('Logs', data.logs) + rows(data.logs, 'log', 'No logs yet.') + '</div>' +
+      '<div class="hist-card">' + titleOf('Backups', data.backups) + backupRows + '</div>';
   }
   async function loadHistory() {
     if (!bridgeMode) { toast('Open via TaskPilot launcher/web page to see history.'); return; }
