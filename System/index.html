@@ -272,6 +272,7 @@
   .chip.policy-paid { color: #991b13; background: #fde8e6; border-color: #f4b7b1; }
   .chip.policy-free_daily, .chip.policy-free_unlimited { color: #0f6a3a; background: #e3f6ea; border-color: #a9ddbd; }
 
+  .task-blocked { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #fde8e6; border: 1px solid #f4b7b1; color: #991b13; font-size: 12.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
   .task-details { margin-top: 3px; }
   .task-details > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 3px; margin-left: -3px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--ink); user-select: none; }
   .task-details > summary::-webkit-details-marker { display: none; }
@@ -468,6 +469,7 @@
   html[data-theme="dark"] .field.wide .v { background: #0e192b; border-color: #23344f; color: #dbe7f7; }
   html[data-theme="dark"] .field.sites .v { color: #c6d7ee; }
   html[data-theme="dark"] .field.alert .v { color: #ff9b93; }
+  html[data-theme="dark"] .task-blocked { background: #381a1d; border-color: #6d3338; color: #ff9b93; }
   html[data-theme="dark"] .field.output .v { color: #7ddba1; }
   html[data-theme="dark"] .task-foot { border-top-color: #22324a; }
   html[data-theme="dark"] .steps li { color: #c8d7ec; }
@@ -2204,6 +2206,10 @@
     if (String(v || 'free_daily').toLowerCase() === 'paid') return 'Paid (Go models only; blocked in free_only mode)';
     return 'Free daily (OpenCode free → Gemini free → NVIDIA free; stops when all free tiers are exhausted)';
   }
+  function blockedReasonOf(t) {
+    if (!t) return '';
+    return String(t.missing || t.lastProgress || '').trim();
+  }
   function taskHtml(t, idxInAll, total) {
     var folder = t.folder || '';
     var workLabel = 'Work/' + folder; var doneLabel = 'Done/' + folder;
@@ -2266,6 +2272,7 @@
         '<span class="badge" data-state="' + esc(t.state) + '">' + esc(STATE_LABEL[t.state] || t.state) + '</span>' +
       '</div>' +
       '<div class="chips">' + chips.join('') + '</div>' +
+      (t.state === 'BLOCKED' && blockedReasonOf(t) ? '<div class="task-blocked"><strong>Blocked:</strong> ' + esc(blockedReasonOf(t)) + '</div>' : '') +
       (body ? '<details class="task-details"><summary>Request and details</summary><div class="task-body">' + body + '</div></details>' : '') +
       '<div class="task-foot">' +
         '<span class="muted">' + meta.join(' · ') + '</span>' +
@@ -3367,6 +3374,11 @@
         if (lastAgentState && lastAgentState.taskId && lastAgentState.state !== 'RUNNING') {
           var lastWhen = fmtShortDateTime(lastAgentState.updatedAt);
           parts.push('last ' + lastAgentState.taskId + ' ' + (lastAgentState.state || '') + (lastWhen ? ' ' + lastWhen : ''));
+          if (lastAgentState.state === 'BLOCKED') {
+            var lastTask = DATA.tasks.filter(function (t) { return t.id === lastAgentState.taskId; })[0];
+            var lastReason = blockedReasonOf(lastTask);
+            if (lastReason) parts.push('reason: ' + (lastReason.length > 200 ? lastReason.slice(0, 200) + '…' : lastReason));
+          }
         } else if (!lastAgentState || !lastAgentState.taskId) {
           parts.unshift('idle');
         }
