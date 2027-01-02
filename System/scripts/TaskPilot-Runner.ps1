@@ -955,7 +955,11 @@ try {
     if ($ranCount -eq 0 -and $holds.Count -gt 0) {
       $reason = ($holds -join '; ')
       [Console]::Out.WriteLine("TaskPilot-Runner: policy hold - " + $reason)
-      Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); state = 'HOLD'; holdReason = $reason; peakNow = [bool]$script:RunnerPeakNow })
+      $activeOther = 0
+      try { $activeOther = Get-TaskPilotActiveTaskCount $Root } catch { $activeOther = 0 }
+      if ($activeOther -eq 0) {
+        Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); state = 'HOLD'; holdReason = $reason; peakNow = [bool]$script:RunnerPeakNow })
+      }
       return
     }
     if ($ranCount -gt 0 -and $holds.Count -gt 0) {

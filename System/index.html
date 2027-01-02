@@ -3414,35 +3414,34 @@
       return t.id + (st ? ' ' + st : '');
     }
     var parts = [];
-    if (lastAgentState && lastAgentState.state === 'HOLD') {
+    var hasRunning = runningTasks.length > 0;
+    if (hasRunning) {
+      parts.push('running ' + runningTasks.map(function (t) {
+        var since = fmtShortDateTime(t.claimedAt);
+        if (!since && lastAgentState && lastAgentState.state === 'RUNNING' && lastAgentState.taskId === t.id) since = fmtShortDateTime(lastAgentState.startedAt);
+        return taskLabel(t) + (since ? ' since ' + since : '');
+      }).join('; '));
+    } else if (lastAgentState && lastAgentState.state === 'HOLD') {
       parts.push('policy hold: ' + (lastAgentState.holdReason || ''));
-    } else {
-      if (runningTasks.length) {
-        parts.push('running ' + runningTasks.map(function (t) {
-          var since = fmtShortDateTime(t.claimedAt);
-          if (!since && lastAgentState && lastAgentState.state === 'RUNNING' && lastAgentState.taskId === t.id) since = fmtShortDateTime(lastAgentState.startedAt);
-          return taskLabel(t) + (since ? ' since ' + since : '');
-        }).join('; '));
-      } else if (lastAgentState && lastAgentState.state === 'RUNNING' && lastAgentState.taskId) {
-        var runWhen = fmtShortDateTime(lastAgentState.startedAt || lastAgentState.updatedAt);
-        parts.push('running ' + lastAgentState.taskId + (runWhen ? ' since ' + runWhen : ''));
-      }
-      if (queuedTasks.length) {
-        parts.push('next ' + taskLabel(queuedTasks[0]) + (queuedTasks.length > 1 ? ' (+' + (queuedTasks.length - 1) + ')' : ''));
-      }
-      parts.push('next run ' + fmtShortDateTime(nextScheduledRun(new Date())));
-      if (!runningTasks.length && !queuedTasks.length) {
-        if (lastAgentState && lastAgentState.taskId && lastAgentState.state !== 'RUNNING') {
-          var lastWhen = fmtShortDateTime(lastAgentState.updatedAt);
-          parts.push('last ' + lastAgentState.taskId + ' ' + (lastAgentState.state || '') + (lastWhen ? ' ' + lastWhen : ''));
-          if (lastAgentState.state === 'BLOCKED') {
-            var lastTask = DATA.tasks.filter(function (t) { return t.id === lastAgentState.taskId; })[0];
-            var lastReason = blockedReasonOf(lastTask);
-            if (lastReason) parts.push('reason: ' + (lastReason.length > 200 ? lastReason.slice(0, 200) + '…' : lastReason));
-          }
-        } else if (!lastAgentState || !lastAgentState.taskId) {
-          parts.unshift('idle');
+    } else if (lastAgentState && lastAgentState.state === 'RUNNING' && lastAgentState.taskId) {
+      var runWhen = fmtShortDateTime(lastAgentState.startedAt || lastAgentState.updatedAt);
+      parts.push('running ' + lastAgentState.taskId + (runWhen ? ' since ' + runWhen : ''));
+    }
+    if (queuedTasks.length) {
+      parts.push('next ' + taskLabel(queuedTasks[0]) + (queuedTasks.length > 1 ? ' (+' + (queuedTasks.length - 1) + ')' : ''));
+    }
+    parts.push('next run ' + fmtShortDateTime(nextScheduledRun(new Date())));
+    if (!hasRunning && !queuedTasks.length && !(lastAgentState && lastAgentState.state === 'HOLD')) {
+      if (lastAgentState && lastAgentState.taskId && lastAgentState.state !== 'RUNNING') {
+        var lastWhen = fmtShortDateTime(lastAgentState.updatedAt);
+        parts.push('last ' + lastAgentState.taskId + ' ' + (lastAgentState.state || '') + (lastWhen ? ' ' + lastWhen : ''));
+        if (lastAgentState.state === 'BLOCKED') {
+          var lastTask = DATA.tasks.filter(function (t) { return t.id === lastAgentState.taskId; })[0];
+          var lastReason = blockedReasonOf(lastTask);
+          if (lastReason) parts.push('reason: ' + (lastReason.length > 200 ? lastReason.slice(0, 200) + '…' : lastReason));
         }
+      } else if (!lastAgentState || !lastAgentState.taskId) {
+        parts.unshift('idle');
       }
     }
     if (runnerPaused) parts.unshift('paused');
