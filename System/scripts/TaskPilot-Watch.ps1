@@ -506,18 +506,39 @@ function Invoke-Scan {
 
   # CLI agents: launch a detached one-at-a-time chain, wait until a session starts (max 180s), then return to sleep.
   $cliPendingIds = @()
-  $cliActive = $false
+  $cliPendingTasks = @()
+  $cliActiveTasks = @()
   foreach ($ct in @($data.tasks)) {
     if ($null -eq $ct) { continue }
     $ca = [string]$ct.agent
     if ([string]::IsNullOrWhiteSpace($ca) -or $ca -ieq 'copilot') { continue }
     $st = ([string]$ct.state).ToUpperInvariant()
-    if (@('NEW','REOPEN') -contains $st) { $cliPendingIds += [string]$ct.id }
+    if (@('NEW','REOPEN') -contains $st) { $cliPendingIds += [string]$ct.id; $cliPendingTasks += $ct }
     elseif (@('STARTED','IN_PROGRESS') -contains $st) {
-      try { if (Test-TaskPilotActiveClaim $Root $ct) { $cliActive = $true } } catch { }
+      try { if (Test-TaskPilotActiveClaim $Root $ct) { $cliActiveTasks += $ct } } catch { }
     }
   }
-  if (-not $DryRun -and -not $cliActive -and $cliPendingIds.Count -gt 0) {
+  $watchPar = 1
+  try { $watchPar = [int]$settings.parallelism } catch { $watchPar = 1 }
+  if ($watchPar -lt 1) { $watchPar = 1 }
+  if ($watchPar -gt 4) { $watchPar = 4 }
+  $canLaunchCli = $false
+  if (-not $DryRun -and $cliPendingTasks.Count -gt 0) {
+    if ($cliActiveTasks.Count -eq 0) { $canLaunchCli = $true }
+    elseif ($watchPar -le 1 -and $cliActiveTasks.Count -eq 1) {
+      $activeOne = $cliActiveTasks[0]
+      foreach ($pt in $cliPendingTasks) {
+        if ((Test-TaskPilotParallelCompatible $activeOne $pt) -and (Test-TaskPilotMixedPolicyPair $activeOne $pt)) { $canLaunchCli = $true; break }
+      }
+    } elseif ($watchPar -gt 1 -and $cliActiveTasks.Count -lt $watchPar) {
+      foreach ($pt in $cliPendingTasks) {
+        $ok = $true
+        foreach ($at in $cliActiveTasks) { if (-not (Test-TaskPilotParallelCompatible $at $pt)) { $ok = $false; break } }
+        if ($ok) { $canLaunchCli = $true; break }
+      }
+    }
+  }
+  if ($canLaunchCli) {
     try {
       $before = @{}
       foreach ($ct in @($data.tasks)) { if ($null -ne $ct) { $before[[string]$ct.id] = [string]$ct.state + '|' + [string]$ct.claimedAt + '|' + [string]$ct.attempts } }

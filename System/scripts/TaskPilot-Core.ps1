@@ -176,6 +176,16 @@ function Test-TaskPilotParallelCompatible($A, $B) {
   return $true
 }
 
+function Get-TaskPilotPolicyKind($Task) {
+  $p = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'free_daily')).Trim().ToLowerInvariant()
+  if ($p -match '^paid$|^pago$|^go$') { return 'paid' }
+  return 'free'
+}
+function Test-TaskPilotMixedPolicyPair($A, $B) {
+  $ka = Get-TaskPilotPolicyKind $A
+  $kb = Get-TaskPilotPolicyKind $B
+  return (($ka -eq 'paid' -and $kb -eq 'free') -or ($ka -eq 'free' -and $kb -eq 'paid'))
+}
 function Get-TaskPilotActiveTaskCount([string]$Root, [string]$ExcludeId = "") {
   $count = 0
   try {

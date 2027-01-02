@@ -152,7 +152,8 @@ function Get-RunnerPrompt($Task, $Agent) {
   $lines += "You are executing TaskPilot task $id in folder $Root with agent $([string](Get-TaskPilotProp $Agent 'name' $id))."
   $lines += "Read System/AGENT.md and follow its work/security rules, EXCEPT:"
   $lines += "- Do NOT edit System/index.html, System/state/, System/logs/, System/Archive/ or System/database/; the TaskPilot runner updates the board."
-  $lines += "- Do NOT edit Work/. Put final deliverables under Done/$folder/ (or Done/ when folder is empty), skipping Example/ and request.*."
+  $lines += "- Do NOT edit Work/ (originals stay there; only the user deletes them). Put final deliverables under Done/$folder/ (or Done/ when folder is empty), skipping Example/ and request.*."
+  $lines += "- The working directory is the TaskPilot root: never create files or folders at the root or outside Done/$folder/ and System/Temp/ (examples of forbidden paths: frames/, output.mp4, temp/, Work/). Relative paths resolve from the root; always write outputs under Done/ explicitly."
   $lines += "- Complete the task in this run and keep the folder structure clean."
   $lines += ""
   $lines += "Task: $id - $title"
@@ -246,11 +247,84 @@ function Get-RunnerContextPack([string]$RootPath, $Task) {
   $lines += "- Work only on task $id and the files listed above; read other files only when strictly needed."
   $lines += "- Hard budget: at most $([int]$script:RunnerBudget.MaxAgentSteps) agent steps. Do not repeat completed work listed in checkpoint/journal or re-read unchanged files."
   $lines += "- The runner is the single writer for System/index.html/state/logs/Archive."
-  $lines += "- Put final files under Done/$folder; never edit Work/ files."
+  $lines += "- Put final files under Done/$folder; never edit/delete Work/ files; never create files/folders at the TaskPilot root (use only Done/$folder/ and System/Temp/ scratch)."
   $lines += "- Before finishing, verify every declared Output file exists, is non-empty and meets the acceptance criteria; report concrete checks, not just 'done'."
   $text = ($lines -join "`n")
   try { Write-TaskPilotUtf8 (Join-Path (Get-RunnerTaskDir $RootPath $id) "context.md") $text } catch { }
   return $text
+}
+function Get-RunnerRootEntries([string]$RootPath) {
+  $h = @{}
+  foreach ($it in @(Get-ChildItem -LiteralPath $RootPath -Force -ErrorAction SilentlyContinue)) { $h[$it.Name] = $true }
+  return $h
+}
+function Get-RunnerDoneRelSet([string]$RootPath) {
+  $h = @{}
+  $done = Join-Path $RootPath 'Done'
+  if (Test-Path -LiteralPath $done -PathType Container) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $done -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+      $rel = $f.FullName.Substring($done.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
+      $h[$rel] = $true
+    }
+  }
+  return $h
+}
+function Get-RunnerWorkStateMap([string]$RootPath) {
+  $h = @{}
+  $work = Join-Path $RootPath 'Work'
+  if (Test-Path -LiteralPath $work -PathType Container) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $work -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+      $rel = $f.FullName.Substring($work.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
+      $h[$rel] = ([string]$f.Length + '|' + $f.LastWriteTimeUtc.ToString('o', [System.Globalization.CultureInfo]::InvariantCulture))
+    }
+  }
+  return $h
+}
+function Move-RunnerStrayPath([string]$Source, [string]$DestRoot, [string]$Rel) {
+  $dest = $DestRoot
+  foreach ($seg in ($Rel.Replace('\','/') -split '/')) {
+    if ($seg -and $seg -ne '.' -and $seg -ne '..') { $dest = Join-Path $dest $seg }
+  }
+  $parent = Split-Path -Parent $dest
+  if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $parent) }
+  if (Test-Path -LiteralPath $dest) {
+    $n = 2
+    while (Test-Path -LiteralPath ($dest + '-' + $n)) { $n++ }
+    $dest = $dest + '-' + $n
+  }
+  Move-Item -LiteralPath $Source -Destination $dest -Force
+}
+function Test-RunnerStrayOutput([string]$RootPath, [string]$TaskId, [string]$Folder, $PreTop, $PreDone, $PreWork, [string]$Stamp) {
+  $moved = New-Object System.Collections.ArrayList
+  $issues = New-Object System.Collections.ArrayList
+  $workAbs = Join-Path $RootPath 'Work'
+  $qRelRoot = 'System/Temp/quarantine/' + $TaskId + '-' + $Stamp
+  $qDir = Join-Path $RootPath ($qRelRoot.Replace('/', [System.IO.Path]::DirectorySeparatorChar))
+  foreach ($it in @(Get-ChildItem -LiteralPath $RootPath -Force -ErrorAction SilentlyContinue)) {
+    if ($PreTop.ContainsKey($it.Name)) { continue }
+    try { Move-RunnerStrayPath $it.FullName $qDir $it.Name; [void]$moved.Add($it.Name) } catch { [void]$issues.Add('could not quarantine root/' + $it.Name + ': ' + $_.Exception.Message) }
+  }
+  $postWork = Get-RunnerWorkStateMap $RootPath
+  foreach ($rel in @($postWork.Keys)) {
+    if (-not $PreWork.ContainsKey($rel)) {
+      $src = Join-Path $workAbs ($rel.Replace('/', [System.IO.Path]::DirectorySeparatorChar))
+      try { Move-RunnerStrayPath $src $qDir ('Work/' + $rel); [void]$moved.Add('Work/' + $rel) } catch { [void]$issues.Add('could not quarantine Work/' + $rel + ': ' + $_.Exception.Message) }
+    } elseif ($PreWork[$rel] -ne $postWork[$rel]) {
+      [void]$issues.Add('Work file modified: Work/' + $rel)
+    }
+  }
+  foreach ($rel in @($PreWork.Keys)) {
+    if (-not $postWork.ContainsKey($rel)) { [void]$issues.Add('Work file removed: Work/' + $rel) }
+  }
+  $blocked = ($moved.Count -gt 0 -or $issues.Count -gt 0)
+  $reason = ''
+  if ($blocked) {
+    $parts = @()
+    if ($moved.Count -gt 0) { $parts += ('moved outside allowed output folders to ' + $qRelRoot + ': ' + (@($moved.ToArray()) -join ', ')) }
+    if ($issues.Count -gt 0) { $parts += (@($issues.ToArray()) -join '; ') }
+    $reason = 'Agent wrote outside allowed folders: ' + ($parts -join '; ')
+  }
+  return [pscustomobject]@{ Blocked = $blocked; Reason = $reason; Moved = @($moved.ToArray()); Issues = @($issues.ToArray()) }
 }
 function Test-RunnerPreflight([string]$RootPath, $Task) {
   $issues = New-Object System.Collections.ArrayList
@@ -382,16 +456,22 @@ $script:RunnerClaim = {
   try { $par = [int](Get-TaskPilotProp $data.settings 'parallelism' 1) } catch { $par = 1 }
   if ($par -lt 1) { $par = 1 }
   if ($par -gt 4) { $par = 4 }
-  $active = 0
+  $activeTasks = @()
   foreach ($ot in @(Get-TaskPilotTasks $data)) {
     $oid = [string](Get-TaskPilotProp $ot 'id' '')
     if ($oid -ieq [string]$ctx.id) { continue }
     if (Test-TaskPilotActiveClaim $Root $ot) {
       if (-not (Test-TaskPilotParallelCompatible $ot $task)) { throw ("parallel conflict with " + $oid + " (same/overlapping folder or shared tools); task " + $ctx.id + " must wait") }
-      $active++
+      $activeTasks += $ot
     }
   }
-  if ($active -ge $par) { throw ("parallel slot full (" + $active + "/" + $par + "); task " + $ctx.id + " must wait") }
+  $active = $activeTasks.Count
+  if ($par -le 1) {
+    if ($active -ge 2) { throw ("parallel slot full (" + $active + "/" + $par + "); task " + $ctx.id + " must wait") }
+    if ($active -eq 1 -and -not (Test-TaskPilotMixedPolicyPair $activeTasks[0] $task)) {
+      throw ("parallel slot full (" + $active + "/" + $par + "; only one free + one paid task in different folders can run together); task " + $ctx.id + " must wait")
+    }
+  } elseif ($active -ge $par) { throw ("parallel slot full (" + $active + "/" + $par + "); task " + $ctx.id + " must wait") }
   $now = Get-TaskPilotNowText
   Set-TaskPilotProp $task 'state' 'STARTED'
   Set-TaskPilotProp $task 'attempts' ([int](Get-TaskPilotProp $task 'attempts' 0) + 1)
@@ -604,8 +684,13 @@ function Invoke-RunnerTask($Task, $Agent) {
     }
     $envVars['OPENCODE_CONFIG_CONTENT'] = (ConvertTo-Json -InputObject $ocCfg -Compress -Depth 8)
   }
+  $preTopEntries = Get-RunnerRootEntries $Root
+  $preDoneFiles = Get-RunnerDoneRelSet $Root
+  $preWorkState = Get-RunnerWorkStateMap $Root
   $res = Invoke-TaskPilotProcess -FilePath $exe -Arguments $argList -WorkingDirectory $Root -TimeoutSeconds $timeoutSec -Environment $envVars -CancelFile $cancelFile
   if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
+  $stray = Test-RunnerStrayOutput $Root $id ([string](Get-TaskPilotProp $Task 'folder' '')) $preTopEntries $preDoneFiles $preWorkState $stamp
+  $integrityViolation = [bool]$stray.Blocked
   $logDir = Join-Path (Join-Path (Join-Path $Root "System") "logs") "runs"
   if (-not (Test-Path -LiteralPath $logDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $logDir) }
   $elapsedSec = [Math]::Max(0, [int]((Get-Date) - $runStarted).TotalSeconds)
@@ -617,8 +702,9 @@ function Invoke-RunnerTask($Task, $Agent) {
   if (-not $capturedSession) { $capturedSession = [string]$session }
   $usage = Get-RunnerUsage ([string]$res.StdOut)
   $validation = if ((-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0)) { Test-RunnerResult $Root $Task } else { [pscustomobject]@{ Ok = $true; Reason = ''; Files = @() } }
+  if ($integrityViolation) { $validation = [pscustomobject]@{ Ok = $false; Reason = $stray.Reason; Files = @() } }
   $validationOk = [bool]$validation.Ok
-  $success = (-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0) -and $validationOk
+  $success = (-not $integrityViolation) -and (-not $res.TimedOut) -and (-not $res.Canceled) -and ($res.ExitCode -eq 0) -and $validationOk
   $rateLimited = $false; $rateVerdict = ''; $retryAfter = ''
   if (-not $success -and -not $res.TimedOut -and -not $res.Canceled) {
     $lv = Get-TaskPilotLogVerdict (Join-Path $Root $logRel) (Get-TaskPilotProvider $model)
@@ -633,12 +719,15 @@ function Invoke-RunnerTask($Task, $Agent) {
   try { $retryLimit = [int](Get-TaskPilotProp $script:RunnerPolicy 'failureRetryLimit' 0); $retryMins = [int](Get-TaskPilotProp $script:RunnerPolicy 'failureRetryMinutes' 15) } catch { }
   if ($retryMins -lt 1) { $retryMins = 15 }
   $failCount = [int](Get-TaskPilotProp $Task 'failures' 0) + 1
-  $willRetry = (-not $success -and -not $res.Canceled -and -not $rateLimited -and $retryLimit -gt 0 -and $failCount -le $retryLimit)
+  $willRetry = (-not $integrityViolation) -and (-not $success) -and (-not $res.Canceled) -and (-not $rateLimited) -and $retryLimit -gt 0 -and $failCount -le $retryLimit
   if ($willRetry -and -not $retryAfter) { $retryAfter = (Get-TaskPilotLisbonNow).AddMinutes($retryMins).ToString('yyyy-MM-dd HH:mm', $Inv) }
-  $newState = if ($res.Canceled) { 'REOPEN' } elseif ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } elseif ($rateLimited -or $willRetry) { 'REOPEN' } else { 'BLOCKED' }
+  $newState = if ($res.Canceled) { 'REOPEN' } elseif ($integrityViolation) { 'BLOCKED' } elseif ($success) { if ($review) { 'REVIEW' } else { 'DONE' } } elseif ($rateLimited -or $willRetry) { 'REOPEN' } else { 'BLOCKED' }
   $missing = ''
   $lastMsg = ''
-  if ($rateLimited) {
+  if ($integrityViolation) {
+    $lastMsg = 'Result validation failed: ' + $stray.Reason
+    $missing = $lastMsg + '; see ' + $logRel
+  } elseif ($rateLimited) {
     $lastMsg = 'Agent ' + $agentName + ' rate limited (' + $rateVerdict + '); will retry with policy model - log ' + $logRel
     $missing = $lastMsg
   } elseif ($res.Canceled) {
@@ -725,6 +814,14 @@ if ($ListModels) {
 }
 
 function Test-RunnerParallelCompatible($A, $B) { return (Test-TaskPilotParallelCompatible $A $B) }
+function Test-RunnerBatchPairAllowed($Batch, $Candidate, [int]$Parallel) {
+  foreach ($b in @($Batch)) {
+    if (-not (Test-TaskPilotParallelCompatible $b.Task $Candidate.Task)) { return $false }
+  }
+  if (@($Batch).Count -lt $Parallel) { return $true }
+  if ($Parallel -le 1 -and @($Batch).Count -eq 1) { return (Test-TaskPilotMixedPolicyPair $Batch[0].Task $Candidate.Task) }
+  return $false
+}
 function Start-RunnerWorkerProcess([string]$TaskIdToRun) {
   $ps = Get-TaskPilotPowerShellCommand
   $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -818,41 +915,34 @@ try {
     }
     $ranCount = 0
     if ($todo.Count -gt 0) {
-      if ($parallel -le 1 -or $todo.Count -le 1) {
-        foreach ($c in $todo) { [void](Invoke-RunnerTask $c.Task $c.Agent); $ranCount++ }
-      } else {
-        $remaining = New-Object System.Collections.ArrayList
-        foreach ($c in $todo) { [void]$remaining.Add($c) }
-        while ($remaining.Count -gt 0) {
-          $batch = @()
-          $rest = @()
-          foreach ($c in @($remaining.ToArray())) {
-            if ($batch.Count -lt $parallel) {
-              $ok = $true
-              foreach ($b in $batch) { if (-not (Test-RunnerParallelCompatible $b.Task $c.Task)) { $ok = $false; break } }
-              if ($ok) { $batch += $c; continue }
-            }
-            $rest += $c
-          }
-          if ($batch.Count -eq 0) { $batch += @($remaining.ToArray())[0]; $rest = @(@($remaining.ToArray()) | Select-Object -Skip 1) }
-          if ($batch.Count -eq 1) {
-            [void](Invoke-RunnerTask $batch[0].Task $batch[0].Agent)
-            $ranCount++
-          } else {
-            $script:RunnerRunsToday = [int]$script:RunnerRunsToday + $batch.Count
-            $ids = @(); foreach ($b in $batch) { $ids += [string](Get-TaskPilotProp $b.Task 'id' '') }
-            Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); state = 'RUNNING'; taskId = ($ids -join ','); startedAt = (Get-RunnerNowText) })
-            [Console]::Out.WriteLine("TaskPilot-Runner: parallel batch " + ($ids -join ', ') + " (limit " + $parallel + ")")
-            $procs = @()
-            foreach ($b in $batch) {
-              try { $procs += Start-RunnerWorkerProcess ([string](Get-TaskPilotProp $b.Task 'id' '')) } catch { [Console]::Error.WriteLine("TaskPilot-Runner: worker start failed: " + $_.Exception.Message) }
-            }
-            foreach ($p in $procs) { try { [void]$p.WaitForExit() } catch { }; try { $p.Dispose() } catch { } }
-            $ranCount += $batch.Count
-          }
-          $remaining = New-Object System.Collections.ArrayList
-          foreach ($c in $rest) { [void]$remaining.Add($c) }
+      $remaining = New-Object System.Collections.ArrayList
+      foreach ($c in $todo) { [void]$remaining.Add($c) }
+      while ($remaining.Count -gt 0) {
+        $batch = @()
+        $rest = @()
+        foreach ($c in @($remaining.ToArray())) {
+          if (Test-RunnerBatchPairAllowed $batch $c $parallel) { $batch += $c; continue }
+          $rest += $c
         }
+        if ($batch.Count -eq 0) { $batch += @($remaining.ToArray())[0]; $rest = @(@($remaining.ToArray()) | Select-Object -Skip 1) }
+        if ($batch.Count -eq 1) {
+          [void](Invoke-RunnerTask $batch[0].Task $batch[0].Agent)
+          $ranCount++
+        } else {
+          $script:RunnerRunsToday = [int]$script:RunnerRunsToday + $batch.Count
+          $ids = @(); foreach ($b in $batch) { $ids += [string](Get-TaskPilotProp $b.Task 'id' '') }
+          Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); state = 'RUNNING'; taskId = ($ids -join ','); startedAt = (Get-RunnerNowText) })
+          $batchKind = if ($parallel -le 1) { 'mixed free+paid' } else { 'limit ' + $parallel }
+          [Console]::Out.WriteLine("TaskPilot-Runner: parallel batch " + ($ids -join ', ') + " (" + $batchKind + ")")
+          $procs = @()
+          foreach ($b in $batch) {
+            try { $procs += Start-RunnerWorkerProcess ([string](Get-TaskPilotProp $b.Task 'id' '')) } catch { [Console]::Error.WriteLine("TaskPilot-Runner: worker start failed: " + $_.Exception.Message) }
+          }
+          foreach ($p in $procs) { try { [void]$p.WaitForExit() } catch { }; try { $p.Dispose() } catch { } }
+          $ranCount += $batch.Count
+        }
+        $remaining = New-Object System.Collections.ArrayList
+        foreach ($c in $rest) { [void]$remaining.Add($c) }
       }
     }
     if ($ranCount -gt 0) { $script:RunnerPassRan = $true }

@@ -255,6 +255,12 @@ $id = $env:TASKPILOT_TASK_ID
 $dir = Join-Path $root "Done/Excel"
 [void][System.IO.Directory]::CreateDirectory($dir)
 if ($joined -match "badpdf") { [System.IO.File]::WriteAllBytes((Join-Path $dir ($id + "_bad.pdf")), [System.Text.Encoding]::ASCII.GetBytes("not a pdf")); Write-Output "fake bad pdf"; exit 0 }
+if ($joined -match "strayroot") {
+  $framesDir = Join-Path $root "frames"; [void][System.IO.Directory]::CreateDirectory($framesDir)
+  [System.IO.File]::WriteAllText((Join-Path $framesDir "frame.ppm"), "P3 1 1 255 0 0 0")
+  [System.IO.File]::WriteAllText((Join-Path $dir ($id + "_out.txt")), "ok")
+  Write-Output "fake stray root"; exit 0
+}
 [System.IO.File]::WriteAllText((Join-Path $dir ($id + "_out.txt")), "fake output")
 Write-Output "fake ok"
 '@
@@ -367,6 +373,12 @@ Write-Output ("cost=" + ([bool]($null -eq $a.costUsd -and $a.costRuns -eq 0)))
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t9 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T9" })[0]
   Test-Ok ($res.ExitCode -eq 0 -and $t9.state -eq "BLOCKED" -and $t9.missing -match "invalid PDF header") "runner postflight rejects invalid deliverable header"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Stray root output","folder":"Excel","request":"x","agent":"opencode","model":"strayroot"}'))
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T10")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $t10 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T10" })[0]
+  $qFiles = @(Get-ChildItem -LiteralPath (Join-Path $r "System/Temp/quarantine") -Recurse -Filter "frame.ppm" -File -ErrorAction SilentlyContinue)
+  Test-Ok ($res.ExitCode -eq 0 -and $t10.state -eq "BLOCKED" -and $t10.missing -match "outside allowed folders" -and -not (Test-Path -LiteralPath (Join-Path $r "frames")) -and $qFiles.Count -eq 1) "runner quarantines files written outside allowed output folders"
 }
 
 Test-Run "Native Tarefas importer (tasks, sessions, models, idempotency)" {
@@ -475,6 +487,57 @@ $outDir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirec
   $tasks = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
   $done = @($tasks | Where-Object { $_.state -eq "DONE" })
   Test-Ok ($res.ExitCode -eq 0 -and $done.Count -eq 2 -and (Test-Path -LiteralPath (Join-Path $r "System/parallel-ready/T1.ready")) -and (Test-Path -LiteralPath (Join-Path $r "System/parallel-ready/T2.ready"))) "two compatible tasks run concurrently at parallelism=2 (barrier both ready, both DONE)"
+}
+
+Test-Run "Parallelism 1 allows one free and one paid task in different folders" {
+  $r = New-TempRoot
+  $fake = Join-Path $r "System/fake-agent.ps1"
+  Write-TestText $fake @'
+$all = @($args); $joined = $all -join " "
+$root = $env:TASKPILOT_ROOT; $id = $env:TASKPILOT_TASK_ID
+if ($joined -match "barrier") {
+  $dir = Join-Path $root "System/parallel-ready"; [void][System.IO.Directory]::CreateDirectory($dir)
+  [System.IO.File]::WriteAllText((Join-Path $dir ($id + ".ready")), "1")
+  $ok = $false
+  for ($i = 0; $i -lt 120; $i++) {
+    $n = @(Get-ChildItem -LiteralPath $dir -Filter "*.ready" -ErrorAction SilentlyContinue).Count
+    if ($n -ge 2) { $ok = $true; break }
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $ok) { [Console]::Error.WriteLine("barrier timeout"); exit 9 }
+  $outDir = Join-Path $root ("Done/" + [char](64 + [int]$id.Substring(1)))
+  [void][System.IO.Directory]::CreateDirectory($outDir)
+  [System.IO.File]::WriteAllText((Join-Path $outDir ($id + "_out.txt")), "ok")
+  exit 0
+}
+$outDir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirectory($outDir)
+[System.IO.File]::WriteAllText((Join-Path $outDir ($id + "_out.txt")), "ok")
+'@
+  $agPath = Join-Path $r "System/agents.json"
+  $ag = Get-Content -Raw -LiteralPath $agPath | ConvertFrom-Json
+  foreach ($a in @($ag.agents)) { if ($a.id -eq "opencode") { $a.command = $script:PS; $a.commandPaths = @(); $a.args = @("-NoProfile", "-File", $fake, "run") } }
+  Write-TestText $agPath (ConvertTo-Json -InputObject $ag -Depth 10)
+  $mcp = Join-Path $r "System/scripts/TaskPilot-Mcp.ps1"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Free task","folder":"A","request":"x","agent":"opencode","model":"barrier"}'))
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Paid task","folder":"B","request":"x","agent":"opencode","model":"barrier","modelPolicy":"paid"}'))
+  $res = Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Runner.ps1") @("-Root", $r, "-Once") 120
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $tasks = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
+  $done = @($tasks | Where-Object { $_.state -eq "DONE" })
+  $ready = @(Get-ChildItem -LiteralPath (Join-Path $r "System/parallel-ready") -Filter "*.ready" -ErrorAction SilentlyContinue)
+  Test-Ok ($res.ExitCode -eq 0 -and $done.Count -eq 2 -and $ready.Count -eq 2) "mixed free+paid tasks run concurrently with parallelism=1 in different folders"
+  $probe = Join-Path $r "mixed-probe.ps1"
+  Write-TestText $probe @'
+. (Join-Path $PSScriptRoot "System/scripts/TaskPilot-Core.ps1")
+$a = [pscustomobject]@{ folder = "A"; tools = ""; modelPolicy = "free_daily" }
+$b = [pscustomobject]@{ folder = "B"; tools = ""; modelPolicy = "paid" }
+$c = [pscustomobject]@{ folder = "A/sub"; tools = ""; modelPolicy = "paid" }
+Write-Output ("mixed=" + (Test-TaskPilotMixedPolicyPair $a $b))
+Write-Output ("compatAB=" + (Test-TaskPilotParallelCompatible $a $b))
+Write-Output ("compatSame=" + (Test-TaskPilotParallelCompatible $a $c))
+'@
+  $pr = Invoke-TestScript $probe @()
+  Test-Ok ($pr.ExitCode -eq 0 -and $pr.StdOut -match "mixed=True" -and $pr.StdOut -match "compatAB=True" -and $pr.StdOut -match "compatSame=False") "mixed-policy helper requires paid+free and different folders"
 }
 
 Test-Run "Runner policy (daily limit and peak hold)" {

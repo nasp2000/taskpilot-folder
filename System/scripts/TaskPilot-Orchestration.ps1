@@ -295,23 +295,37 @@ try {
       if (-not $sel.Ok) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("model policy blocked: " + $sel.Reason); model = $sel.Model }) -Compress); exit 4 }
       $runsDir = Join-Path (Get-TaskPilotHermesStateDir $Root) "runs"
       if (-not (Test-Path -LiteralPath $runsDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $runsDir) }
-      $live = 0
-      foreach ($f in @(Get-ChildItem -LiteralPath $runsDir -Filter "*.json" -File -ErrorAction SilentlyContinue)) {
-        try { $r = Read-TaskPilotUtf8 $f.FullName | ConvertFrom-Json; if (Test-PidAlive ([int]$r.pid)) { $live++ } } catch { }
-      }
       $par = 1; try { $par = [int](Get-TaskPilotProp $boardObj.Data.settings 'parallelism' 1) } catch { $par = 1 }; if ($par -lt 1) { $par = 1 }; if ($par -gt 4) { $par = 4 }
       $cfg = Get-HermesConfig
       if ($null -ne $cfg -and $null -ne $cfg.PSObject.Properties['parallelism']) { try { $par = [Math]::Max(1, [Math]::Min(4, [int]$cfg.parallelism)) } catch { } }
-      $boardActive = 0
+      $activeTasks = @(); $seenActive = @{}; $unknownLive = 0
       foreach ($bt in @(Get-TaskPilotTasks $boardObj.Data)) {
         $bid = [string](Get-TaskPilotProp $bt 'id' '')
         if ($bid -ieq $TaskId) { continue }
-        if (Test-TaskPilotActiveClaim $Root $bt) {
-          if (-not (Test-TaskPilotParallelCompatible $bt $t)) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("PARALLEL conflict with " + $bid + " (same/overlapping folder or shared tools)") }) -Compress); exit 3 }
-          $boardActive++
-        }
+        if (Test-TaskPilotActiveClaim $Root $bt) { $activeTasks += $bt; $seenActive[$bid.ToLowerInvariant()] = $true }
       }
-      if ($live -ge $par -or $boardActive -ge $par) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: live=" + $live + " active=" + $boardActive + " target=" + $par) }) -Compress); exit 3 }
+      foreach ($f in @(Get-ChildItem -LiteralPath $runsDir -Filter "*.json" -File -ErrorAction SilentlyContinue)) {
+        try {
+          $r = Read-TaskPilotUtf8 $f.FullName | ConvertFrom-Json
+          if (Test-PidAlive ([int]$r.pid)) {
+            $rid = [string](Get-TaskPilotProp $r 'taskId' '')
+            $rk = $rid.ToLowerInvariant()
+            if ($rid -and -not $seenActive.ContainsKey($rk)) {
+              $rt = Find-TaskPilotTask $boardObj.Data $rid
+              if ($null -ne $rt -and $rid -ine $TaskId) { $activeTasks += $rt; $seenActive[$rk] = $true } else { $unknownLive++ }
+            }
+          }
+        } catch { }
+      }
+      foreach ($bt in $activeTasks) {
+        $bid = [string](Get-TaskPilotProp $bt 'id' '')
+        if (-not (Test-TaskPilotParallelCompatible $bt $t)) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("PARALLEL conflict with " + $bid + " (same/overlapping folder or shared tools)") }) -Compress); exit 3 }
+      }
+      $boardActive = $activeTasks.Count
+      if ($par -le 1) {
+        if ($unknownLive -gt 0 -or $boardActive -ge 2) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: live=" + $unknownLive + " active=" + $boardActive + " target=" + $par) }) -Compress); exit 3 }
+        if ($boardActive -eq 1 -and -not (Test-TaskPilotMixedPolicyPair $activeTasks[0] $t)) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: only one free + one paid task in different folders can run together (active=" + [string](Get-TaskPilotProp $activeTasks[0] 'id' '') + ")") }) -Compress); exit 3 }
+      } elseif (($boardActive + $unknownLive) -ge $par) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ("SLOT full: live=" + $unknownLive + " active=" + $boardActive + " target=" + $par) }) -Compress); exit 3 }
       if ($DryRun) { Write-Output (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; dryRun = $true; taskId = $TaskId; model = $sel.Model }) -Compress); exit 0 }
       $ps = Get-TaskPilotPowerShellCommand
       $runner = Join-Path $PSScriptRoot "TaskPilot-Runner.ps1"
