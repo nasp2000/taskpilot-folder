@@ -715,6 +715,12 @@ function Invoke-RunnerTask($Task, $Agent) {
     }
   }
   $review = ConvertTo-TaskPilotBool (Get-TaskPilotProp $Task 'requiresReview' $false)
+  try {
+    $bNow = Read-TaskPilotBoard $Root
+    foreach ($tNow in @(Get-TaskPilotTasks $bNow.Data)) {
+      if ([string](Get-TaskPilotProp $tNow 'id' '') -ieq $id) { $review = ConvertTo-TaskPilotBool (Get-TaskPilotProp $tNow 'requiresReview' $false); break }
+    }
+  } catch { }
   $retryLimit = 0; $retryMins = 15
   try { $retryLimit = [int](Get-TaskPilotProp $script:RunnerPolicy 'failureRetryLimit' 0); $retryMins = [int](Get-TaskPilotProp $script:RunnerPolicy 'failureRetryMinutes' 15) } catch { }
   if ($retryMins -lt 1) { $retryMins = 15 }

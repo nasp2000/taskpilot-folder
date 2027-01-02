@@ -2240,6 +2240,7 @@
     if (t.notBefore) chips.push('<span class="chip start">Starts from ' + esc(t.notBefore) + '</span>');
     if (t.tools.trim()) chips.push('<span class="chip">Tools: ' + esc(t.tools) + '</span>');
     if (t.requester.trim()) chips.push('<span class="chip">Requested by ' + esc(t.requester) + '</span>');
+    if (t.requiresReview && t.state !== 'DONE' && t.state !== 'CANCELLED') chips.push('<span class="chip" title="The runner puts this task in REVIEW for your approval instead of DONE">Review required</span>');
 
     var body = '';
     body += fieldHtml('Request', t.request, 'wide');
@@ -2288,6 +2289,9 @@
           '<button type="button" class="icon-btn" data-act="up" aria-label="Move up" title="Move up"' + (idxInAll === 0 ? ' disabled' : '') + '>' + icon('up') + '</button>' +
           '<button type="button" class="icon-btn" data-act="down" aria-label="Move down" title="Move down"' + (idxInAll === total - 1 ? ' disabled' : '') + '>' + icon('down') + '</button>' +
           (t.state === 'REVIEW' ? '<button type="button" class="btn sm" data-act="approve">Approve → DONE</button><button type="button" class="btn sm" data-act="reject">Reject</button>' : '') +
+          (t.state !== 'DONE' && t.state !== 'CANCELLED' && t.state !== 'REVIEW'
+            ? '<button type="button" class="btn sm" data-act="toggle-review" aria-pressed="' + (t.requiresReview ? 'true' : 'false') + '" title="Stop the agent closing this card without your approval: it waits in REVIEW until you Approve or Reject">' + (t.requiresReview ? 'Review: on' : 'Review') + '</button>'
+            : '') +
           (t.state === 'DONE' || t.state === 'CANCELLED' || t.state === 'BLOCKED' ? '<button type="button" class="btn sm" data-act="reopen">' + icon('reopen') + 'Reopen</button>' : '') +
           '<button type="button" class="btn sm" data-act="edit">' + icon('edit') + 'Rewrite</button>' +
           (canDeleteTask(t)
@@ -2957,6 +2961,16 @@
     if (idx < 0) return;
     if (act === 'edit') {
       openForm(DATA.tasks[idx]);
+      return;
+    }
+    if (act === 'toggle-review') {
+      var tr = DATA.tasks[idx];
+      if (!tr) return;
+      tr.requiresReview = !tr.requiresReview;
+      tr.updatedAt = nowLocal();
+      setDirty(true);
+      renderAll();
+      toast(tr.requiresReview ? 'Task ' + id + ' will wait in REVIEW for your approval instead of DONE.' : 'Task ' + id + ' can finish DONE without review.');
       return;
     }
     if (act === 'approve') {
