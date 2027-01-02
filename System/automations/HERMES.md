@@ -4,7 +4,7 @@ TaskPilot keeps Hermes as the orchestrator (Joana) while TaskPilot owns the boar
 
 ## Files
 - `System/automations/HERMES_PROMPT.md` — English Joana prompt installed into the Hermes cron job.
-- **Agents use only TaskPilot MCP** (`TaskPilot-Mcp.ps1 -Mcp`): board tools plus orchestration tools `taskpilot_eligible`, `taskpilot_qget`, `taskpilot_launch`, `taskpilot_runner_status`, `taskpilot_gate`, `taskpilot_brief_similarity`, `taskpilot_qdetect`. Internal implementation: `System/scripts/TaskPilot-Orchestration.ps1` (not an agent integration surface).
+- **Agents use only TaskPilot MCP** (`TaskPilot-Mcp.ps1 -Mcp`): board tools plus orchestration tools `taskpilot_eligible`, `taskpilot_qget`, `taskpilot_launch`, `taskpilot_runner_status`, `taskpilot_gate`, `taskpilot_brief_similarity`, `taskpilot_qdetect`. Internal implementation: `System/scripts/TaskPilot-Orchestration.ps1` (not an agent integration surface). Hermes/orchestrators must never run ad-hoc `opencode run`/vision helpers from terminal scratch or create extra OpenCode sessions; task execution and vision belong to the task runner/agent session.
 - `System/scripts/TaskPilot-Models.ps1` — shared free→Go quota, peak, cooldown, rate-limit detection and brief guard (used by the runner too).
 - `System/state/hermes/` — runtime (ignored): `opencode_llms.md`, `feriados_cn.txt`, `quota.state`, `cooldown`, `mode`, `runs/`, `heavy-*.lock`, `notifications.jsonl`.
 
