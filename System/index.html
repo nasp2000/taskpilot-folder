@@ -2297,7 +2297,7 @@
             ? '<button type="button" class="btn sm danger" data-act="del" title="Delete this task (confirm required)">' + icon('trash') + 'Delete…</button>'
             : (t.state === 'DONE' || t.state === 'CANCELLED'
               ? '<button type="button" class="btn sm" data-act="archive" title="Archive this task (confirm required; full snapshot stays in System/Archive)">Archive…</button>'
-              : '<button type="button" class="btn sm" disabled title="Only NEW tasks not yet started can be deleted; use Rewrite → CANCELLED or Reopen">' + icon('trash') + 'Delete</button>')) +
+              : '<button type="button" class="btn sm" data-act="del" title="Only NEW tasks not yet started can be deleted; use Rewrite → CANCELLED or Reopen">' + icon('trash') + 'Delete</button>')) +
         '</div>' +
       '</div>' +
     '</article>';
