@@ -2236,7 +2236,6 @@
     if (t.modelUnlimited && t.agent !== 'copilot') chips.push('<span class="chip">Unlimited: ' + esc(t.modelUnlimited) + '</span>');
     if (t.session && t.agent !== 'copilot') chips.push('<span class="chip">Session: ' + esc(t.session) + '</span>');
     chips.push('<span class="chip prio-' + esc(t.priority.toLowerCase()) + '">Priority: ' + esc(t.priority) + '</span>');
-    chips.push('<span class="chip path"><button type="button" class="chip-link" data-open-folder="work" data-folder-path="' + esc(folder) + '" title="Open ' + esc(workLabel) + '">' + esc(workLabel) + '</button><button type="button" class="chip-dl" data-download-folder="work" data-folder-path="' + esc(folder) + '" title="Download ' + esc(workLabel) + ' as ZIP">↓</button><span class="chip-arrow"> → </span><button type="button" class="chip-link" data-open-folder="done" data-folder-path="' + esc(folder) + '" title="Open ' + esc(doneLabel) + '">' + esc(doneLabel) + '</button><button type="button" class="chip-dl" data-download-folder="done" data-folder-path="' + esc(folder) + '" title="Download ' + esc(doneLabel) + ' as ZIP">↓</button></span>');
     if (t.notBefore) chips.push('<span class="chip start">Starts from ' + esc(t.notBefore) + '</span>');
     if (t.tools.trim()) chips.push('<span class="chip">Tools: ' + esc(t.tools) + '</span>');
     if (t.requester.trim()) chips.push('<span class="chip">Requested by ' + esc(t.requester) + '</span>');
