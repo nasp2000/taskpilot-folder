@@ -134,7 +134,7 @@
   .mdl-table tr:nth-child(even) td { background: rgba(127,147,173,.06); }
   .mdl-sec { margin-top: 10px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
   .mdl-p { margin-top: 6px; font-size: 12px; color: var(--muted); }
-  .selin { width: 56px; padding: 3px 5px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); }
+  .selin { width: 56px; padding: 3px 5px; border: 1px solid #c5d2e6; border-radius: 6px; background: #f3f7ff; color: var(--ink); }
   .mdl-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
   .dirty {
     display: inline-flex; align-items: center; gap: 6px; background: #fde9a9; color: #4a3800;
@@ -390,7 +390,7 @@
   .fld label { font-size: 12.5px; font-weight: 600; color: #34405a; }
   .fld .hint { font-size: 12px; color: var(--muted); line-height: 1.45; }
   .fld input, .fld select, .fld textarea {
-    width: 100%; min-height: 38px; border: 1px solid var(--line-strong); background: #fff; color: var(--ink);
+    width: 100%; min-height: 38px; border: 1px solid #c5d2e6; background: #f3f7ff; color: var(--ink);
     border-radius: 9px; padding: 8px 10px; font-size: 14px;
     box-shadow: inset 0 1px 1px rgba(0, 0, 0, .04);
     transition: border-color .12s, box-shadow .12s;
@@ -398,7 +398,7 @@
   .fld input:focus, .fld select:focus, .fld textarea:focus {
     outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(31, 95, 214, .16);
   }
-  .fld input[readonly] { background: #f6f8fb; color: var(--muted); }
+  .fld input[readonly] { background: #eef2f7; color: var(--muted); }
   .check-row { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; color: var(--ink); font-weight: 500; cursor: pointer; }
   .check-row input[type="checkbox"] { width: 17px; height: 17px; min-height: 0; margin: 2px 0 0; flex: 0 0 auto; accent-color: var(--accent); }
   .days-row { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 2px; }
@@ -489,9 +489,11 @@
   html[data-theme="dark"] .dlg-foot { background: var(--surface); border-top-color: var(--line); }
   html[data-theme="dark"] .tpl-fields { background: #0e192b; border-color: var(--line); }
   html[data-theme="dark"] .fld label { color: #b9c9df; }
-  html[data-theme="dark"] .fld input, html[data-theme="dark"] .fld select, html[data-theme="dark"] .fld textarea { background: #0d1829; color: var(--ink); border-color: var(--line-strong); box-shadow: none; }
-  html[data-theme="dark"] .fld input[readonly] { background: #111f34; color: var(--muted); }
-  html[data-theme="dark"] .fld input::placeholder, html[data-theme="dark"] .fld textarea::placeholder { color: #7f93ad; }
+  html[data-theme="dark"] .fld input, html[data-theme="dark"] .fld select, html[data-theme="dark"] .fld textarea { background: #1c3150; color: var(--ink); border-color: #456089; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04); }
+  html[data-theme="dark"] .fld input[readonly] { background: #243c5e; color: #b6c7dd; }
+  html[data-theme="dark"] .fld input::placeholder, html[data-theme="dark"] .fld textarea::placeholder { color: #95acc8; }
+  html[data-theme="dark"] .fld select option { background: #1c3150; color: var(--ink); }
+  html[data-theme="dark"] .selin { background: #1c3150; color: var(--ink); border-color: #456089; }
   html[data-theme="dark"] input[type="time"]::-webkit-calendar-picker-indicator,
   html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .9; }
   html[data-theme="dark"] .btn.on-dark { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .22); color: #fff; }
@@ -770,9 +772,7 @@
         </div>
         <div class="fld">
           <label for="f-checkpoint">Checkpoint (where the agent stopped / next step)</label>
-          <textarea id="f-checkpoint" name="checkpoint" rows="4" placeholder="Resume point: done / files in progress / next step / open questions"></textarea>
-          <span class="hint">Resume point for the next 30-min call.</span>
-          <label class="check-row" for="f-checkpoint-ready"><input id="f-checkpoint-ready" type="checkbox"> Checkpoint ready: paused, next 30-min call resumes from here</label>
+          <textarea id="f-checkpoint" name="checkpoint" rows="4" placeholder="Done / files in progress / next step / open questions"></textarea>
         </div>
         <div class="fld">
           <label for="f-progress">Last progress <span class="hint">(normally by the agent)</span></label>
@@ -2552,7 +2552,6 @@
     $('#f-updated-at').value = editing ? task.updatedAt : '';
     $('#f-progress').value = editing ? task.lastProgress : '';
     $('#f-checkpoint').value = editing ? task.checkpoint : '';
-    $('#f-checkpoint-ready').checked = editing ? task.checkpointReady === true : false;
     $('#f-review').checked = editing ? task.requiresReview === true : false;
     var ac = DATA.settings.automation && DATA.settings.automation.agentChoice === true;
     var defaultAgent = activeDefaultAgentId() || 'copilot';
@@ -2632,7 +2631,7 @@
       output: $('#f-output').value.trim(),
       lastProgress: $('#f-progress').value.trim(),
       checkpoint: $('#f-checkpoint').value.trim(),
-      checkpointReady: $('#f-checkpoint-ready').checked,
+      checkpointReady: (id && findTask(id)) ? (findTask(id).checkpointReady === true) : false,
       images: formImages.slice(),
       missing: $('#f-missing').value.trim(),
       requiresReview: $('#f-review').checked,
