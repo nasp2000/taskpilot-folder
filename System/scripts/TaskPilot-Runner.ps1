@@ -78,6 +78,8 @@ function Get-RunnerPolicyHold($Task, $Policy, [datetime]$Now) {
   if ($nb) { try { $d = [datetime]::ParseExact($nb.Substring(0, [Math]::Min(10, $nb.Length)), 'yyyy-MM-dd', $Inv); if ($d.Date -gt $Now.Date) { return ("not before " + $nb) } } catch { } }
   $ra = [string](Get-TaskPilotProp $Task 'retryAfter' '')
   if ($ra) { $parsed = [datetime]::MinValue; if ([datetime]::TryParse($ra, $Inv, [System.Globalization.DateTimeStyles]::None, [ref]$parsed) -and $parsed -gt $Now) { return ("retry after " + $ra) } }
+  $deepHold = Get-TaskPilotDeepSeekPeakHold $Root $Task $Now
+  if ($deepHold) { return $deepHold }
   $pk = Get-TaskPilotProp $Policy "peak" $null
   if ($null -ne $pk -and (Test-RunnerPeakNow $Policy $Now)) {
     if (ConvertTo-TaskPilotBool (Get-TaskPilotProp $pk "skipDuringPeak" $false)) { return "peak" }

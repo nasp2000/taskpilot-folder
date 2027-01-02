@@ -1258,6 +1258,39 @@ Test-Run "Portable paths with spaces/apostrophe and tools policy" {
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $spaceRoot "System/Software/mcp.json"))) "tool helper writes no mcp.json without -Tool"
 }
 
+Test-Run "DeepSeek tasks pause during peak pricing hours" {
+  $r = New-TempRoot
+  $probe = Join-Path $r "System/peak-probe.ps1"
+  Write-TestText $probe @'
+. (Join-Path $PSScriptRoot "System/scripts/TaskPilot-Core.ps1")
+. (Join-Path $PSScriptRoot "System/scripts/TaskPilot-Models.ps1")
+$root = $PSScriptRoot
+$u = { param($s) [datetime]::SpecifyKind([datetime]::ParseExact($s, "yyyy-MM-dd HH:mm", [System.Globalization.CultureInfo]::InvariantCulture), [System.DateTimeKind]::Utc) }
+Write-Output ("winter02=" + (Test-TaskPilotPeakNow $root (& $u "2027-01-04 02:00")))
+Write-Output ("winter05=" + (Test-TaskPilotPeakNow $root (& $u "2027-01-04 05:00")))
+Write-Output ("winter07=" + (Test-TaskPilotPeakNow $root (& $u "2027-01-04 07:00")))
+Write-Output ("winter11=" + (Test-TaskPilotPeakNow $root (& $u "2027-01-04 11:00")))
+Write-Output ("summer0230=" + (Test-TaskPilotPeakNow $root (& $u "2027-07-05 02:30")))
+Write-Output ("summer11=" + (Test-TaskPilotPeakNow $root (& $u "2027-07-05 11:00")))
+Write-Output ("sat02=" + (Test-TaskPilotPeakNow $root (& $u "2027-01-02 02:00")))
+$stDir = Join-Path $root "System/state/hermes"; [void](New-Item -ItemType Directory -Force -Path $stDir)
+[System.IO.File]::WriteAllText((Join-Path $stDir "opencode_llms.md"), "# t`n## Free`n| Sel | # | Model | ID | Source |`n|---|---|---|---|---|`n| 1 | 1 | DeepSeek Free | deepseek-v4.1-flash-free | zen |`n| 2 | 2 | Gemini | gemini-3.8-flash | google |`n## Go`n| Sel | # | Model | ID | Incluidos | Entrada | Saida |`n|---|---|---|---|---|---|---|`n| 1 | 3 | DeepSeek Flash | deepseek-v4.1-flash | 100 | 0.15 | 0.6 |`n| 2 | 4 | Hy4 | hy4-flash | 100 | 0.07 | 0.28 |`n", (New-Object System.Text.UTF8Encoding($false)))
+$mon = & $u "2027-01-04 02:00"
+$tPaidDeep = [pscustomobject]@{ id = "T1"; model = "opencode-go/deepseek-v4.1-flash"; modelPolicy = "paid" }
+$tPaidOther = [pscustomobject]@{ id = "T2"; model = "opencode-go/hy4-flash"; modelPolicy = "paid" }
+$tFreeDefault = [pscustomobject]@{ id = "T3"; model = ""; modelPolicy = "free_daily" }
+$tFreeGemini = [pscustomobject]@{ id = "T4"; model = "google/gemini-3.8-flash"; modelPolicy = "free_daily" }
+Write-Output ("holdPaidDeep=" + [bool](Get-TaskPilotDeepSeekPeakHold $root $tPaidDeep $mon))
+Write-Output ("holdPaidOther=" + [bool](Get-TaskPilotDeepSeekPeakHold $root $tPaidOther $mon))
+Write-Output ("holdFreeDefault=" + [bool](Get-TaskPilotDeepSeekPeakHold $root $tFreeDefault $mon))
+Write-Output ("holdFreeGemini=" + [bool](Get-TaskPilotDeepSeekPeakHold $root $tFreeGemini $mon))
+Write-Output ("offpeak=" + [bool](Get-TaskPilotDeepSeekPeakHold $root $tPaidDeep (& $u "2027-01-04 05:00")))
+'@
+  $pr = Invoke-TestScript $probe @()
+  Test-Ok ($pr.ExitCode -eq 0 -and $pr.StdOut -match "winter02=True" -and $pr.StdOut -match "winter05=False" -and $pr.StdOut -match "winter07=True" -and $pr.StdOut -match "winter11=False" -and $pr.StdOut -match "summer0230=True" -and $pr.StdOut -match "summer11=False" -and $pr.StdOut -match "sat02=False") "DeepSeek peak window matches winter/summer UTC offsets and weekends"
+  Test-Ok ($pr.StdOut -match "holdPaidDeep=True" -and $pr.StdOut -match "holdPaidOther=False" -and $pr.StdOut -match "holdFreeDefault=True" -and $pr.StdOut -match "holdFreeGemini=False" -and $pr.StdOut -match "offpeak=False") "DeepSeek tasks pause in peak; other models and off-peak run"
+}
+
 Test-Run "Deterministic weekly maintenance writes audit without LLM" {
   $r = New-TempRoot
   $maint = Join-Path $r "System/scripts/Maintain-TaskPilot.ps1"

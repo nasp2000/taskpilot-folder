@@ -3,6 +3,7 @@ TaskPilot (M365 Copilot agent) works `System/index.html` tasks; turns `Work/` fi
 
 ## 0.1 Mandatory execution flow (cannot be broken)
 
+- **DeepSeek peak pause:** tasks whose model (or default free/paid model) is DeepSeek wait during weekday peak hours (Lisbon/UTC+0 winter: 01:00–04:00 and 06:00–10:00; UTC+1 summer: 02:00–05:00 and 07:00–11:00; Chinese holidays excluded); off-peak runs normally. Other models are not blocked.
 - **Cadence:** the supervisor wakes every **20 min** (`everyMinutes`, min 15). Default is **one task at a time**; even with `parallelism=1`, one paid (`modelPolicy=paid`) and one free (`free_daily`) task may run simultaneously when they use different non-overlapping folders and disjoint `tools`. With `settings.parallelism=2`, up to two tasks may run simultaneously under the same folder/tools compatibility rule (same/root folder or shared tools must wait). No continuous 60s runner is required.
 - **Launch:** if no fresh active CLI task/session, the supervisor starts a **detached Runner chain** for the next runnable task, waits until the session actually starts (max **180 s**), then returns to sleep. It must not block until the task finishes.
 - **Next wake:** if the active session is still running, leave it working (do not start another); if it finished, close/record its state and immediately pull the next runnable task (again wait max 180 s for start, then sleep).

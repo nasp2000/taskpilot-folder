@@ -65,14 +65,48 @@ function Resolve-TaskPilotModelId($Table, [string]$Value, [string]$Kind) {
 function Test-TaskPilotPeakNow([string]$Root, [datetime]$Now) {
   $dir = Get-TaskPilotHermesStateDir $Root
   $holPath = Join-Path $dir "feriados_cn.txt"
-  if ($Now.DayOfWeek -eq [System.DayOfWeek]::Saturday -or $Now.DayOfWeek -eq [System.DayOfWeek]::Sunday) { return $false }
+  $tz = $null
+  try { $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById("Europe/Lisbon") } catch { try { $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById("GMT Standard Time") } catch { $tz = $null } }
+  $local = $Now
+  if ($null -ne $tz) {
+    try {
+      if ($Now.Kind -eq [System.DateTimeKind]::Utc) { $local = [System.TimeZoneInfo]::ConvertTimeFromUtc($Now, $tz) }
+      elseif ($Now.Kind -eq [System.DateTimeKind]::Local) { $local = [System.TimeZoneInfo]::ConvertTimeFromUtc($Now.ToUniversalTime(), $tz) }
+    } catch { $local = $Now }
+  }
+  if ($local.DayOfWeek -eq [System.DayOfWeek]::Saturday -or $local.DayOfWeek -eq [System.DayOfWeek]::Sunday) { return $false }
   if (Test-Path -LiteralPath $holPath -PathType Leaf) {
-    $day = $Now.ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
+    $day = $local.ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
     foreach ($l in [System.IO.File]::ReadAllLines($holPath, [System.Text.Encoding]::UTF8)) { if ((($l -split '#',2)[0]).Trim() -eq $day) { return $false } }
   }
-  $h = $Now.Hour + ($Now.Minute / 60.0)
-  if ($Now.IsDaylightSavingTime()) { return (($h -ge 2 -and $h -lt 5) -or ($h -ge 7 -and $h -lt 11)) }
+  $h = $local.Hour + ($local.Minute / 60.0)
+  $summer = $false
+  if ($null -ne $tz) { try { $summer = ($tz.GetUtcOffset($local) -gt [TimeSpan]::Zero) } catch { $summer = $local.IsDaylightSavingTime() } } else { $summer = $local.IsDaylightSavingTime() }
+  if ($summer) { return (($h -ge 2 -and $h -lt 5) -or ($h -ge 7 -and $h -lt 11)) }
   return (($h -ge 1 -and $h -lt 4) -or ($h -ge 6 -and $h -lt 10))
+}
+function Get-TaskPilotDeepSeekPeakHold([string]$Root, $Task, [datetime]$Now) {
+  if (-not (Test-TaskPilotPeakNow $Root $Now)) { return '' }
+  $explicit = ([string](Get-TaskPilotProp $Task 'model' '')).Trim()
+  if ($explicit) {
+    if ($explicit -match '(?i)deepseek') { return ("DeepSeek peak hours: task paused because model " + $explicit + " is priced at peak rates") }
+    return ''
+  }
+  $table = Get-TaskPilotModelTable $Root
+  $policy = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'free_daily')).Trim().ToLowerInvariant()
+  if ($policy -match '^pago$|^paid$|^go$') { $policy = 'paid' } else { $policy = 'free_daily' }
+  $wantedRaw = if ($policy -eq 'paid') { ([string](Get-TaskPilotProp $Task 'modelGo' '')).Trim() } else { ([string](Get-TaskPilotProp $Task 'modelFree' '')).Trim() }
+  if ($wantedRaw) {
+    $resKind = if ($policy -eq 'paid') { 'go' } else { 'free' }
+    $resolved = Resolve-TaskPilotModelId $table $wantedRaw $resKind
+    if ($resolved -match '(?i)deepseek') { return ("DeepSeek peak hours: task paused because preferred model " + $resolved + " is priced at peak rates") }
+    return ''
+  }
+  $pref = ''
+  if ($policy -eq 'paid') { if (@($table.Go).Count -gt 0) { $pref = [string]$table.Go[0].Model } }
+  else { if (@($table.Free).Count -gt 0) { $pref = [string]$table.Free[0].Model } }
+  if ($pref -and $pref -match '(?i)deepseek') { return ("DeepSeek peak hours: task paused because the default model " + $pref + " is priced at peak rates") }
+  return ''
 }
 function Get-TaskPilotQuotaState([string]$Root, [datetime]$Now) {
   $p = Join-Path (Get-TaskPilotHermesStateDir $Root) "quota.state"
@@ -195,6 +229,10 @@ function Select-TaskPilotModel([string]$Root, $Task, $Now = $null) {
   $table = Get-TaskPilotModelTable $Root
   $policy = ([string](Get-TaskPilotProp $Task 'modelPolicy' 'free_daily')).Trim().ToLowerInvariant()
   if ($policy -match '^pago$|^paid$|^go$') { $policy = "paid" } else { $policy = "free_daily" }
+  $deepPeakHold = Get-TaskPilotDeepSeekPeakHold $Root $Task $Now
+  if ($deepPeakHold) {
+    return [pscustomobject]@{ Ok = $false; Blocked = $true; Model = ""; Reason = $deepPeakHold; RetryAfterEpoch = 0 }
+  }
   if (-not $table.Found) {
     if ($explicit) { return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = $explicit; Reason = "explicit model"; RetryAfterEpoch = 0 } }
     return [pscustomobject]@{ Ok = $true; Blocked = $false; Model = ""; Reason = "no model list configured"; RetryAfterEpoch = 0 }
