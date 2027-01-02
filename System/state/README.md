@@ -9,6 +9,7 @@
     "sha256": "9f2c...e1", "outputs": ["Excel/T1_prices_fixed.xlsx"], "updatedAt": "2026-12-27 23:45" } } }
 ```
 - `files` keys rel. `Work/` (slashes); `outputs` rel. `Done/` (same subfolders); `task` = `T<n>`.
+- Processed inputs get `<original>.taskpilot-done` in `Work/` (schema `taskpilot.work-done.v1`); originals are never renamed/moved/deleted by TaskPilot — only the user deletes them.
 - `size` (bytes) + `modified` (ISO/UTC OneDrive/SharePoint metadata from flow/file action) = fingerprint; else use flow values, don't invent — read metadata or leave pending.
 
 ## Rules

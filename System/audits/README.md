@@ -1,6 +1,6 @@
 # Weekly maintenance audits
 
-Per `settings.maintenance: {enabled, days, time}` (`System/index.html` → **Copilot settings → Weekly maintenance audit**), write `System/audits/audit-YYYY-Www.md` (ISO week e.g. `audit-2026-W53.md`; include date/time).
+Per `settings.maintenance: {enabled, days, time}` (`System/index.html` → **Copilot settings → Weekly maintenance audit**), `System/scripts/Maintain-TaskPilot.ps1` runs automatically in the watcher and writes a deterministic `System/audits/audit-YYYY-Www.md` (ISO week e.g. `audit-2026-W53.md`), updates `INDEX.md`, `maintenance-state.json` and `execution.md` without an LLM. LLM audits remain optional manual work.
 
 ## Trigger
 - `enabled`; local time ≥ `time`; schedule open; weekday in `days` with `lastAuditDate` != today, or catch-up (`lastAuditDate` >7 days) next open scan after `time`.

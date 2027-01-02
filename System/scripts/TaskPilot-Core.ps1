@@ -287,7 +287,7 @@ function Get-TaskPilotWorkInputs([string]$RootPath) {
     for ($i = 0; $i -lt ($parts.Length - 1); $i++) { if ($parts[$i] -ieq 'Example') { $inExample = $true; break } }
     if ($inExample) { continue }
     $name = $f.Name
-    if ($name.StartsWith('~$') -or $name.StartsWith('.') -or ($name -match '(?i)\.tmp$')) { continue }
+    if ($name.StartsWith('~$') -or $name.StartsWith('.') -or ($name -match '(?i)\.tmp$') -or ($name -match '(?i)\.taskpilot-done$')) { continue }
     $folder = ''
     if ($parts.Length -gt 1) { $folder = (($parts[0..($parts.Length - 2)]) -join '/') }
     $isRequest = ($name -match '^(?i)(request\.(txt|md)|_request\.txt)$')
@@ -334,7 +334,11 @@ function Read-TaskPilotWorkLedger([string]$RootPath) {
       foreach ($pr in $obj.files.PSObject.Properties) {
         if ($null -eq $pr.Value) { continue }
         $entry = [ordered]@{}
-        foreach ($q in $pr.Value.PSObject.Properties) { $entry[$q.Name] = $q.Value }
+        foreach ($q in $pr.Value.PSObject.Properties) {
+          $val = $q.Value
+          if ($val -is [datetime]) { $val = $val.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture) }
+          $entry[$q.Name] = $val
+        }
         $ledger.files[$pr.Name] = $entry
       }
     }
@@ -354,6 +358,59 @@ function Save-TaskPilotWorkLedger([string]$RootPath, $Ledger) {
   }
   $Ledger['updated'] = Get-TaskPilotNowText
   Write-TaskPilotFileAtomic $p ((ConvertTo-Json -InputObject $Ledger -Depth 12) + "`n")
+  try { Sync-TaskPilotWorkDoneMarkers $RootPath } catch { }
+}
+function Get-TaskPilotWorkDoneMarkerPath([string]$RootPath, [string]$Rel) {
+  if ([string]::IsNullOrWhiteSpace($Rel)) { return '' }
+  $parts = @($Rel.Replace('\','/').Split('/'))
+  foreach ($seg in $parts) { if (-not $seg -or $seg -eq '.' -or $seg -eq '..') { return '' } }
+  $p = Join-Path $RootPath 'Work'
+  foreach ($seg in $parts) { $p = Join-Path $p $seg }
+  return ($p + '.taskpilot-done')
+}
+function Sync-TaskPilotWorkDoneMarkers([string]$RootPath) {
+  $ledger = Read-TaskPilotWorkLedger $RootPath
+  $inputs = @(Get-TaskPilotWorkInputs $RootPath)
+  $byRel = @{}
+  foreach ($inp in $inputs) { $byRel[$inp.Rel] = $inp }
+  foreach ($key in @($ledger.files.Keys)) {
+    $entry = $ledger.files[$key]
+    $marker = Get-TaskPilotWorkDoneMarkerPath $RootPath ([string]$key)
+    if (-not $marker) { continue }
+    $state = ([string](Get-TaskPilotProp $entry 'state' '')).ToUpperInvariant()
+    $inp = $null
+    if ($byRel.ContainsKey([string]$key)) { $inp = $byRel[[string]$key] }
+    $want = $false; $json = ''
+    if ($state -eq 'DONE' -and $null -ne $inp -and (Test-TaskPilotLedgerFingerprint $entry $inp)) {
+      $outs = @(Get-TaskPilotProp $entry 'outputs' @())
+      if (Test-TaskPilotWorkOutputs $RootPath $outs) {
+        $want = $true
+        $rec = [ordered]@{
+          schema = 'taskpilot.work-done.v1'
+          file = [string]$key
+          task = [string](Get-TaskPilotProp $entry 'task' '')
+          sha256 = [string](Get-TaskPilotProp $entry 'sha256' '')
+          size = [int64](Get-TaskPilotProp $entry 'size' 0)
+          modified = [string](Get-TaskPilotProp $entry 'modified' '')
+          outputs = @($outs)
+          doneAt = [string](Get-TaskPilotProp $entry 'updatedAt' '')
+        }
+        $json = (ConvertTo-Json -InputObject $rec -Depth 6) + "`n"
+      }
+    }
+    if ($want) {
+      $cur = ''
+      if (Test-Path -LiteralPath $marker -PathType Leaf) { try { $cur = Read-TaskPilotUtf8 $marker } catch { $cur = '' } }
+      if ($cur -ne $json) { try { Write-TaskPilotFileAtomic $marker $json } catch { } }
+    } elseif (Test-Path -LiteralPath $marker -PathType Leaf) {
+      $ours = $false
+      try {
+        $m = Read-TaskPilotUtf8 $marker | ConvertFrom-Json
+        if ([string](Get-TaskPilotProp $m 'schema' '') -eq 'taskpilot.work-done.v1') { $ours = $true }
+      } catch { $ours = $false }
+      if ($ours) { try { Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue } catch { } }
+    }
+  }
 }
 function Update-TaskPilotWorkLedger([string]$RootPath, [scriptblock]$Mutator) {
   $mutex = Lock-TaskPilotWorkLedger
@@ -445,12 +502,15 @@ function Link-TaskPilotWorkInputsToTask([string]$RootPath, $Task) {
   $inputs = @(Get-TaskPilotWorkInputs $RootPath | Where-Object { Test-TaskPilotWorkFileInFolder $_.Rel $folder })
   if ($inputs.Count -eq 0) { return }
   $now = Get-TaskPilotNowText
+  $settledCut = (Get-Date).ToUniversalTime().AddMinutes(-15)
   [void](Update-TaskPilotWorkLedger $RootPath {
     param($ledger)
     $changed = $false
     foreach ($inp in $inputs) {
       $old = $null
       if ($ledger.files.Contains($inp.Rel)) { $old = $ledger.files[$inp.Rel] }
+      $sameTask = ($null -ne $old -and ([string](Get-TaskPilotProp $old 'task' '') -ieq $id))
+      if (-not $sameTask -and $null -ne $inp.NewestUtc -and $inp.NewestUtc -gt $settledCut) { continue }
       if ($null -ne $old) {
         $ot = [string](Get-TaskPilotProp $old 'task' '')
         $os = [string](Get-TaskPilotProp $old 'state' '')

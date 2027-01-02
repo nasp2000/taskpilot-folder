@@ -254,6 +254,7 @@ if ($joined -match "slow-model") { Start-Sleep -Seconds 3; Write-Output "late"; 
 $id = $env:TASKPILOT_TASK_ID
 $dir = Join-Path $root "Done/Excel"
 [void][System.IO.Directory]::CreateDirectory($dir)
+if ($joined -match "badpdf") { [System.IO.File]::WriteAllBytes((Join-Path $dir ($id + "_bad.pdf")), [System.Text.Encoding]::ASCII.GetBytes("not a pdf")); Write-Output "fake bad pdf"; exit 0 }
 [System.IO.File]::WriteAllText((Join-Path $dir ($id + "_out.txt")), "fake output")
 Write-Output "fake ok"
 '@
@@ -356,6 +357,16 @@ Write-Output ("cost=" + ([bool]($null -eq $a.costUsd -and $a.costRuns -eq 0)))
   $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
   $t7 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T7" })[0]
   Test-Ok ($res.ExitCode -eq 0 -and $t7.state -eq "DONE") "runner accepts docgen output with pass report"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Empty request","folder":"NoInputs","request":"","agent":"opencode"}'))
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T8")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $t8 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T8" })[0]
+  Test-Ok ($res.ExitCode -eq 0 -and $t8.state -eq "BLOCKED" -and $t8.missing -match "Preflight failed: task request is empty") "runner preflight blocks empty request before calling agent"
+  [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Bad PDF","folder":"Excel","request":"x","agent":"opencode","model":"badpdf"}'))
+  $res = Invoke-TestScript $runner @("-Root", $r, "-Once", "-TaskId", "T9")
+  $html = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  $t9 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T9" })[0]
+  Test-Ok ($res.ExitCode -eq 0 -and $t9.state -eq "BLOCKED" -and $t9.missing -match "invalid PDF header") "runner postflight rejects invalid deliverable header"
 }
 
 Test-Run "Native Tarefas importer (tasks, sessions, models, idempotency)" {
@@ -636,12 +647,22 @@ $dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirector
   $le = $led.files.PSObject.Properties['Excel/input.txt'].Value
   $lreq = $led.files.PSObject.Properties['Excel/request.txt']
   Test-Ok ($null -ne $le -and $le.task -eq "T1" -and $le.state -eq "DONE" -and @($le.outputs) -contains "Excel/T1_out.txt" -and $null -eq $lreq) "runner marks linked Work input DONE with outputs in ledger"
+  $markerPath = Join-Path $r "Work/Excel/input.txt.taskpilot-done"
+  $markerObj = if (Test-Path -LiteralPath $markerPath) { [System.IO.File]::ReadAllText($markerPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } else { $null }
+  Test-Ok ($null -ne $markerObj -and $markerObj.schema -eq "taskpilot.work-done.v1" -and $markerObj.task -eq "T1" -and @($markerObj.outputs) -contains "Excel/T1_out.txt") "processed Work input gets .taskpilot-done marker"
+  Test-Ok ((Test-Path -LiteralPath $inp) -and ([System.IO.File]::ReadAllText($inp) -eq "hello data") -and (Test-Path -LiteralPath $req) -and ([System.IO.File]::ReadAllText($req) -eq "Summarise the input file.")) "original Work files stay untouched in Work"
   $execTxt = if (Test-Path -LiteralPath (Join-Path $r "System/logs/execution.md")) { [System.IO.File]::ReadAllText((Join-Path $r "System/logs/execution.md"), [System.Text.Encoding]::UTF8) } else { "" }
   Test-Ok ($execTxt -match "\| T1 \| DONE " -and $execTxt -match "Excel/T1_out.txt") "runner appends DONE line to execution.md"
   $res2 = Invoke-TestScript $watch @("-Root", $r, "-Once", "-NoOpen") 60
   $html2 = [System.IO.File]::ReadAllText($idxPath, [System.Text.Encoding]::UTF8)
   $tasks2 = @(([regex]::Match($html2, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
   Test-Ok ($res2.ExitCode -eq 0 -and @($tasks2).Count -eq 1 -and $res2.StdOut -match "no pending work") "settled DONE drop-in is not duplicated on the next scan"
+  $fresh = Join-Path $wdir "fresh.txt"; Write-TestText $fresh "still preparing"
+  $nowFresh = Get-Date; (Get-Item -LiteralPath $fresh).LastWriteTime = $nowFresh; try { (Get-Item -LiteralPath $fresh).CreationTime = $nowFresh } catch { }
+  $res3 = Invoke-TestScript $watch @("-Root", $r, "-Once", "-NoOpen") 60
+  $html3 = [System.IO.File]::ReadAllText($idxPath, [System.Text.Encoding]::UTF8)
+  $tasks3 = @(([regex]::Match($html3, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
+  Test-Ok ($res3.ExitCode -eq 0 -and @($tasks3).Count -eq 1 -and $res3.StdOut -match "settle" -and -not (Test-Path -LiteralPath (Join-Path $wdir "fresh.txt.taskpilot-done"))) "fresh Work file waits 15 minutes before auto task creation"
 }
 
 Test-Run "Web server auth, save/conflict and agent endpoints (fake CLI)" {
@@ -1172,6 +1193,25 @@ Test-Run "Portable paths with spaces/apostrophe and tools policy" {
   $res = Invoke-TestScript $tools @("-Root", $spaceRoot)
   Test-Ok ($res.ExitCode -eq 2 -and ($res.StdErr + $res.StdOut) -match "specify -Tool") "tool helper refuses implicit install (first-use -Tool required)"
   Test-Ok (-not (Test-Path -LiteralPath (Join-Path $spaceRoot "System/Software/mcp.json"))) "tool helper writes no mcp.json without -Tool"
+}
+
+Test-Run "Deterministic weekly maintenance writes audit without LLM" {
+  $r = New-TempRoot
+  $maint = Join-Path $r "System/scripts/Maintain-TaskPilot.ps1"
+  $dry = Invoke-TestScript $maint @("-Root", $r, "-DryRun")
+  $auditDir = Join-Path $r "System/audits"
+  $dryAudits = @(Get-ChildItem -LiteralPath $auditDir -Filter "audit-*.md" -ErrorAction SilentlyContinue)
+  Test-Ok ($dry.ExitCode -eq 0 -and $dryAudits.Count -eq 0 -and $dry.StdOut -match "would write System/audits/audit-") "maintenance dry-run plans audit without writing"
+  $res = Invoke-TestScript $maint @("-Root", $r)
+  $audits = @(Get-ChildItem -LiteralPath $auditDir -Filter "audit-*.md" -ErrorAction SilentlyContinue)
+  $auditTxt = if ($audits.Count -gt 0) { [System.IO.File]::ReadAllText($audits[0].FullName, [System.Text.Encoding]::UTF8) } else { "" }
+  Test-Ok ($res.ExitCode -eq 0 -and $audits.Count -eq 1 -and $res.StdOut -match "wrote System/audits/audit-") "maintenance writes deterministic audit report"
+  Test-Ok ($auditTxt -match "Generated by: System/scripts/Maintain-TaskPilot.ps1 \(deterministic, no LLM\)" -and $auditTxt -match "## Size & organisation" -and $auditTxt -match "## Safe housekeeping actions") "audit report contains metrics and housekeeping sections"
+  $st = [System.IO.File]::ReadAllText((Join-Path $r "System/state/maintenance-state.json"), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+  $idxTxt = if (Test-Path -LiteralPath (Join-Path $auditDir "INDEX.md")) { [System.IO.File]::ReadAllText((Join-Path $auditDir "INDEX.md"), [System.Text.Encoding]::UTF8) } else { "" }
+  $execTxt = if (Test-Path -LiteralPath (Join-Path $r "System/logs/execution.md")) { [System.IO.File]::ReadAllText((Join-Path $r "System/logs/execution.md"), [System.Text.Encoding]::UTF8) } else { "" }
+  Test-Ok ($st.lastAuditDate -match '^\d{4}-\d{2}-\d{2}$' -and $st.lastAuditWeek -match '^\d{4}-W\d{2}$' -and $st.lastAuditReport -eq ("System/audits/" + $audits[0].Name) -and $idxTxt.Contains($audits[0].Name)) "maintenance updates audit index and state"
+  Test-Ok ($execTxt -match "auto audit \d{4}-W\d{2}") "maintenance appends deterministic audit line to execution.md"
 }
 
 Test-Run "Log verdict tolerates ANSI colour codes" {

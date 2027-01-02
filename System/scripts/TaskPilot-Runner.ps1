@@ -208,7 +208,15 @@ function Get-RunnerContextPack([string]$RootPath, $Task) {
   $maxFiles = [int]$script:RunnerBudget.ContextMaxFiles
   $wfiles = @()
   if (Test-Path -LiteralPath $wdir -PathType Container) {
-    $wfiles = @(Get-ChildItem -LiteralPath $wdir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/]Example[\\/]' -and $_.Name -notmatch '^request\.' } | Sort-Object FullName)
+    $wfiles = @(Get-ChildItem -LiteralPath $wdir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/]Example[\\/]' -and $_.Name -notmatch '^request\.' -and $_.Name -notmatch '(?i)\.taskpilot-done$' } | Sort-Object FullName)
+    if (([string](Get-TaskPilotProp $Task 'notes' '')).StartsWith('Auto drop-in:')) {
+      $cut = (Get-Date).ToUniversalTime().AddMinutes(-15)
+      $wfiles = @($wfiles | Where-Object {
+        $nw = $_.LastWriteTimeUtc
+        try { if ($_.CreationTimeUtc -gt $nw) { $nw = $_.CreationTimeUtc } } catch { }
+        $nw -le $cut
+      })
+    }
   }
   if ($wfiles.Count -eq 0) { $lines += "- (none)" } else { foreach ($f in @($wfiles | Select-Object -First $maxFiles)) { $lines += ("- Work/" + $folder.TrimEnd('/') + "/" + $f.FullName.Substring($wdir.Length).TrimStart([char[]]@('\','/')).Replace('\','/') + " (" + $f.Length + " bytes)") }; if ($wfiles.Count -gt $maxFiles) { $lines += ("- ... and " + ($wfiles.Count - $maxFiles) + " more file(s) omitted; list only those needed") } }
   $lines += ""
@@ -243,6 +251,68 @@ function Get-RunnerContextPack([string]$RootPath, $Task) {
   $text = ($lines -join "`n")
   try { Write-TaskPilotUtf8 (Join-Path (Get-RunnerTaskDir $RootPath $id) "context.md") $text } catch { }
   return $text
+}
+function Test-RunnerPreflight([string]$RootPath, $Task) {
+  $issues = New-Object System.Collections.ArrayList
+  $folderRaw = [string](Get-TaskPilotProp $Task 'folder' '')
+  if ($folderRaw -match '(^|[\\/])\.\.([\\/]|$)') { [void]$issues.Add('unsafe task folder: ' + $folderRaw) }
+  $folder = ConvertTo-TaskPilotCleanFolder $folderRaw
+  $request = [string](Get-TaskPilotProp $Task 'request' '')
+  $fields = Get-TaskPilotProp $Task 'fields' $null
+  $fieldCount = 0
+  if ($null -ne $fields) { try { $fieldCount = @($fields.PSObject.Properties).Count } catch { $fieldCount = 0 } }
+  $inputs = @(Get-TaskPilotWorkInputs $RootPath | Where-Object { Test-TaskPilotWorkFileInFolder $_.Rel $folder })
+  if ([string]::IsNullOrWhiteSpace($request) -and $fieldCount -eq 0 -and $inputs.Count -eq 0) {
+    [void]$issues.Add('task request is empty and no Work inputs are linked')
+  }
+  foreach ($inp in $inputs) {
+    if (-not (Test-Path -LiteralPath $inp.FullName -PathType Leaf)) { [void]$issues.Add('missing Work input: Work/' + $inp.Rel); continue }
+    try {
+      $fs = [System.IO.File]::Open($inp.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+      $fs.Dispose()
+    } catch { [void]$issues.Add('unreadable Work input: Work/' + $inp.Rel) }
+  }
+  if ($issues.Count -gt 0) { return [pscustomobject]@{ Ok = $false; Reason = (@($issues.ToArray()) -join '; ') } }
+  return [pscustomobject]@{ Ok = $true; Reason = '' }
+}
+function Test-RunnerDeliverableFormat([string]$Path, [string]$Rel) {
+  $ext = [System.IO.Path]::GetExtension($Rel).ToLowerInvariant()
+  if (@('.zip','.docx','.xlsx','.pptx','.odt','.ods','.odp') -contains $ext) {
+    $b = New-Object byte[] 4
+    $fs = [System.IO.File]::OpenRead($Path)
+    try { $n = $fs.Read($b, 0, 4) } finally { $fs.Dispose() }
+    if ($n -lt 2 -or $b[0] -ne 0x50 -or $b[1] -ne 0x4B) { return ('invalid zip/office archive: Done/' + $Rel) }
+  } elseif ($ext -eq '.pdf') {
+    $b = New-Object byte[] 5
+    $fs = [System.IO.File]::OpenRead($Path)
+    try { $n = $fs.Read($b, 0, 5) } finally { $fs.Dispose() }
+    $sig = [System.Text.Encoding]::ASCII.GetString($b, 0, [Math]::Max(0, $n))
+    if ($n -lt 5 -or $sig -ne '%PDF-') { return ('invalid PDF header: Done/' + $Rel) }
+  } elseif ($ext -eq '.png') {
+    $sig = @(0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
+    $b = New-Object byte[] 8
+    $fs = [System.IO.File]::OpenRead($Path)
+    try { $n = $fs.Read($b, 0, 8) } finally { $fs.Dispose() }
+    $ok = ($n -eq 8)
+    if ($ok) { for ($i = 0; $i -lt 8; $i++) { if ($b[$i] -ne $sig[$i]) { $ok = $false; break } } }
+    if (-not $ok) { return ('invalid PNG header: Done/' + $Rel) }
+  } elseif (@('.jpg','.jpeg') -contains $ext) {
+    $b = New-Object byte[] 3
+    $fs = [System.IO.File]::OpenRead($Path)
+    try { $n = $fs.Read($b, 0, 3) } finally { $fs.Dispose() }
+    if ($n -lt 3 -or $b[0] -ne 0xFF -or $b[1] -ne 0xD8 -or $b[2] -ne 0xFF) { return ('invalid JPEG header: Done/' + $Rel) }
+  } elseif ($ext -eq '.gif') {
+    $b = New-Object byte[] 6
+    $fs = [System.IO.File]::OpenRead($Path)
+    try { $n = $fs.Read($b, 0, 6) } finally { $fs.Dispose() }
+    $sig = [System.Text.Encoding]::ASCII.GetString($b, 0, [Math]::Max(0, $n))
+    if ($sig -ne 'GIF87a' -and $sig -ne 'GIF89a') { return ('invalid GIF header: Done/' + $Rel) }
+  } elseif ($ext -eq '.json') {
+    try {
+      if ((Get-Item -LiteralPath $Path).Length -le 2097152) { [void](Read-TaskPilotUtf8 $Path | ConvertFrom-Json) }
+    } catch { return ('invalid JSON: Done/' + $Rel) }
+  }
+  return ''
 }
 function Test-RunnerResult([string]$RootPath, $Task) {
   $folder = ([string](Get-TaskPilotProp $Task 'folder' '')).Replace('\','/').Trim().Trim('/')
@@ -292,6 +362,11 @@ function Test-RunnerResult([string]$RootPath, $Task) {
     $_.Length -gt 0 -and $_.Name -notlike '*.handover.md' -and $rel -notmatch '(?i)(^|/)Example(/|$)' -and $_.Name -notmatch '(?i)^request\.' -and $_.Name -ine 'data.json'
   } | Select-Object -First 20)
   if ($files.Count -eq 0) { return [pscustomobject]@{ Ok = $false; Reason = ("no non-empty deliverable files in Done/" + $folder); Files = @() } }
+  foreach ($f in $files) {
+    $relF = $f.FullName.Substring($doneRoot.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
+    $fmtErr = Test-RunnerDeliverableFormat $f.FullName $relF
+    if ($fmtErr) { return [pscustomobject]@{ Ok = $false; Reason = $fmtErr; Files = @() } }
+  }
   return [pscustomobject]@{ Ok = $true; Reason = ("deliverables found: " + $files.Count + " file(s)"); Files = @($files | ForEach-Object { $_.Name }) }
 }
 
@@ -444,6 +519,20 @@ function Invoke-RunnerTask($Task, $Agent) {
       return $false
     }
     if ($ms.Model) { $model = $ms.Model }
+  }
+  $pre = Test-RunnerPreflight $Root $Task
+  if (-not $pre.Ok) {
+    $msg = 'Preflight failed: ' + $pre.Reason
+    if ($DryRun) { [Console]::Out.WriteLine("TaskPilot-Runner: would BLOCK " + $id + " - " + $msg); return $false }
+    [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = 'BLOCKED'; success = $false; missing = $msg; message = $msg; output = '' })
+    try { Update-TaskPilotWorkLedgerForTask $Root $id 'BLOCKED' } catch { }
+    Add-RunnerExecutionLog $id 'BLOCKED' $msg ''
+    [void](Sync-TaskPilotHandovers -Root $Root)
+    Add-RunnerJournal $Root $id ([ordered]@{ at = (Get-RunnerNowText); phase = 'BLOCKED'; taskId = $id; reason = 'preflight'; message = $msg })
+    Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | BLOCKED | " + $msg)
+    Save-RunnerState ([ordered]@{ schema = 'taskpilot.runner.v1'; updatedAt = (Get-RunnerNowText); agent = $agentId; taskId = $id; state = 'BLOCKED'; message = $msg })
+    [Console]::Out.WriteLine("TaskPilot-Runner: BLOCKED " + $id + " - " + $msg)
+    return $false
   }
   $exe = Find-TaskPilotAgentCommand $Root $Agent
   if (-not $exe) {
