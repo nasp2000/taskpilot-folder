@@ -13,9 +13,9 @@ One snapshot per task for later find/reopen, even after finish/removal from `Sys
   "lastProgress": "...", "missing": "", "createdAt": "2026-12-27",
   "updatedAt": "2026-12-27 23:40" } }
 ```
-- Write/refresh `Archive/T<n>.json` whenever working a task or state changes; exists for every touched task, always on `DONE`/`CANCELLED`. `task` = complete `System/index.html` snapshot; never drop template, fields, sites, request, criteria, output, reopen note.
+- TaskPilot board writer/runner writes/refreshes `Archive/T<n>.json` automatically whenever a task changes; exists for every task, always on `DONE`/`CANCELLED`. `task` = complete `System/index.html` snapshot; never drop template, fields, sites, request, criteria, output, reopen note.
 - Never delete archive files or reuse ID; worked again → overwrite newer state, same ID.
 - **Reopening:** still in `System/index.html` → user/Teams sets `REOPEN` + new `reopenNote` (**Reopen**). Removed → find `Archive/T<n>.json`, re-add with **same `id`** + archived fields, `state: "REOPEN"`, request in `reopenNote`; never new ID/decrement `nextId`. Then update `System/index.html` + archive.
 - Snapshots include `checkpoint`, `attempts`, `failures`, `claimedAt`, `retryAfter`, `archivedAt` + other fields; writing archive sets `archivedAt` in `System/index.html` same timestamp.
-- **Archive completed** removes `DONE`/`CANCELLED` from board **only if `archivedAt` set**; others stay with warning. Archive never deleted — restore with **same ID** (`REOPEN`, new request in `reopenNote`).
+- **Archive completed** removes `DONE`/`CANCELLED` from the board and writes/refreshes `Archive/T<n>.json` first if needed. Archive never deleted — restore with **same ID** (`REOPEN`, new request in `reopenNote`).
 - `Archive/index-snapshots/`: before every `System/index.html` write (agent/flow), copy current to `index-YYYYMMDD-HHMMSS.html` (rollback; never delete; restore by copying back).

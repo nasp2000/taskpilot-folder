@@ -488,6 +488,14 @@ function Handle-Request($Stream, $Req) {
     return
   }
 
+  if ($path -eq "/api/page") {
+    if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-Json $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
+    $curHtml = Read-Utf8 $indexPath
+    Send-Json $Stream 200 @{ ok = $true; html = $curHtml; hash = (Get-TextSha256 $curHtml) }
+    return
+  }
+
   if ($path -eq "/api/status") {
     if ($method -ne "GET") { Send-Json $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     Send-Json $Stream 200 @{
@@ -545,6 +553,16 @@ function Handle-Request($Stream, $Req) {
         Send-Json $Stream 409 @{ ok = $false; error = "conflict"; block = $curBlock; hash = $curHash }
         return
       }
+      try {
+        $oldData = $curBlock | ConvertFrom-Json
+        $newIds = @{}
+        foreach ($nt in @(Get-TaskPilotTasks $newData)) { $newIds[[string](Get-TaskPilotProp $nt 'id' '')] = $true }
+        foreach ($ot in @(Get-TaskPilotTasks $oldData)) {
+          $oid = [string](Get-TaskPilotProp $ot 'id' '')
+          if (-not $oid -or $newIds.ContainsKey($oid)) { continue }
+          [void](Save-TaskPilotTaskArchive $Root $ot '')
+        }
+      } catch { }
       $snapRel = ""
       if ($current -ne $html) {
         $snapDir = Join-Path $Root "System/Archive/index-snapshots"

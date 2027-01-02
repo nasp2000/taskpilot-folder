@@ -473,6 +473,13 @@ function Handle-WebRequest($Stream, $Req) {
     Send-WebJson $Stream 200 @{ ok = $true; block = $block; hash = (Get-Sha256Hex $curHtml); network = $true }
     return
   }
+  if ($path -eq "/api/page") {
+    if ($method -ne "GET") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
+    if (-not (Test-Path -LiteralPath $indexPath)) { Send-WebJson $Stream 404 @{ ok = $false; error = "System/index.html not found" }; return }
+    $curHtml = Read-Utf8 $indexPath
+    Send-WebJson $Stream 200 @{ ok = $true; html = $curHtml; hash = (Get-Sha256Hex $curHtml); network = $true }
+    return
+  }
   if ($path -eq "/api/save") {
     if ($method -ne "POST") { Send-WebJson $Stream 405 @{ ok = $false; error = "method not allowed" }; return }
     $reqObj = $null
@@ -503,6 +510,16 @@ function Handle-WebRequest($Stream, $Req) {
         Send-WebJson $Stream 409 @{ ok = $false; error = "conflict"; block = $currentBlock; hash = $curHash }
         return
       }
+      try {
+        $oldData = $currentBlock | ConvertFrom-Json
+        $newIds = @{}
+        foreach ($nt in @(Get-TaskPilotTasks $newData)) { $newIds[[string](Get-TaskPilotProp $nt 'id' '')] = $true }
+        foreach ($ot in @(Get-TaskPilotTasks $oldData)) {
+          $oid = [string](Get-TaskPilotProp $ot 'id' '')
+          if (-not $oid -or $newIds.ContainsKey($oid)) { continue }
+          [void](Save-TaskPilotTaskArchive $Root $ot '')
+        }
+      } catch { }
       if ($html -ne $current) {
         $snapDir = Join-Path $Root "System/Archive/index-snapshots"
         if (-not (Test-Path -LiteralPath $snapDir)) { [void](New-Item -ItemType Directory -Force -Path $snapDir) }

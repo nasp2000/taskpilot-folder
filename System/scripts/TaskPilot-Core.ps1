@@ -67,6 +67,45 @@ function Set-TaskPilotProp($Obj, [string]$Name, $Value) {
   if ($Obj.PSObject.Properties.Name -contains $Name) { $Obj.$Name = $Value }
   else { [void]($Obj | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force) }
 }
+function Get-TaskPilotTaskComparableJson($Task, [string]$ArchivedAt) {
+  $copy = (ConvertTo-Json -InputObject $Task -Depth 40) | ConvertFrom-Json
+  Set-TaskPilotProp $copy 'archivedAt' $ArchivedAt
+  return (ConvertTo-Json -InputObject $copy -Depth 40 -Compress)
+}
+function Save-TaskPilotTaskArchive([string]$Root, $Task, [string]$Now = "") {
+  $id = [string](Get-TaskPilotProp $Task 'id' '')
+  if ($id -notmatch '^T\d+$') { return '' }
+  if (-not $Now) { $Now = Get-TaskPilotNowText }
+  $archDir = Join-Path (Join-Path $Root 'System') 'Archive'
+  if (-not (Test-Path -LiteralPath $archDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $archDir) }
+  $path = Join-Path $archDir ($id + '.json')
+  if (Test-Path -LiteralPath $path -PathType Leaf) {
+    try {
+      $existing = Read-TaskPilotUtf8 $path | ConvertFrom-Json
+      if ($null -ne $existing -and $null -ne $existing.task) {
+        $existingAt = [string](Get-TaskPilotProp $existing 'archivedAt' '')
+        if ($existingAt -and ((Get-TaskPilotTaskComparableJson $Task $existingAt) -eq (Get-TaskPilotTaskComparableJson $existing.task $existingAt))) {
+          if ([string](Get-TaskPilotProp $Task 'archivedAt' '') -ne $existingAt) { Set-TaskPilotProp $Task 'archivedAt' $existingAt }
+          return $existingAt
+        }
+      }
+    } catch { }
+  }
+  Set-TaskPilotProp $Task 'archivedAt' $Now
+  $rec = [ordered]@{ archivedAt = $Now; task = $Task }
+  Write-TaskPilotFileAtomic $path ((ConvertTo-Json -InputObject $rec -Depth 40) + "`n")
+  return $Now
+}
+function Update-TaskPilotTaskArchives([string]$Root, $Data, [string]$Now = "") {
+  if ($null -eq $Data) { return }
+  if (-not $Now) { $Now = Get-TaskPilotNowText }
+  foreach ($t in @(Get-TaskPilotTasks $Data)) {
+    $id = [string](Get-TaskPilotProp $t 'id' '')
+    if ($id -notmatch '^T\d+$') { continue }
+    $at = Save-TaskPilotTaskArchive $Root $t $Now
+    if ($at -and ([string](Get-TaskPilotProp $t 'archivedAt' '') -ne $at)) { Set-TaskPilotProp $t 'archivedAt' $at }
+  }
+}
 function ConvertTo-TaskPilotBool($Value) {
   if ($null -eq $Value) { return $false }
   if ($Value -is [bool]) { return $Value }
@@ -810,6 +849,7 @@ function Invoke-TaskPilotBoardTransaction {
     Assert-TaskPilotBoardWriterLease $Root
     $tx = Read-TaskPilotBoard $Root
     $res = & $Mutator $tx.Data $Context
+    Update-TaskPilotTaskArchives $Root $tx.Data ''
     Set-TaskPilotProp $tx.Data 'updated' (Get-TaskPilotToday)
     Test-TaskPilotBoardIntegrity $tx.Data | Out-Null
     $newBlock = ConvertTo-TaskPilotBlock $tx.Data

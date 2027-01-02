@@ -639,6 +639,11 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   $baseBlock = $blk.block
   $baseHash = $blk.hash
   Test-Ok ($baseHash -match '^[0-9a-f]{64}$') "web block returns full-file hash"
+  $pgr = Invoke-Http "GET" ($base + "/api/page") $ax
+  $pgd = $pgr.Text | ConvertFrom-Json
+  Test-Ok ($pgr.Status -eq 200 -and $pgd.ok -eq $true -and $pgd.hash -eq $baseHash -and $pgd.html.Contains("taskpilot-tasks")) "web page endpoint returns current html and hash"
+  $uiText = Get-Content -Raw -LiteralPath (Join-Path $r "System/index.html")
+  Test-Ok ($uiText.Contains('function mergeBoardData') -and $uiText.Contains('/api/page') -and -not $uiText.Contains('changed externally. Click Reload')) "board UI merges external changes instead of failing save"
   $page = (Invoke-Http "GET" ($base + "/") $auth).Text
   $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $page; base = ($baseBlock + "x"); baseHash = $baseHash } | ConvertTo-Json -Compress)
   Test-Ok ($r1.Status -eq 409) "web save conflict -> 409"
@@ -710,6 +715,9 @@ $dir = Join-Path $env:TASKPILOT_ROOT "Done/Excel"; [void][System.IO.Directory]::
   Test-Ok ($r1.Status -eq 200 -and $schedRes.updates -eq $false -and (@($schedRes.lines) -join " ") -match "WouldRemoveSelfUpdate=true") "bridge schedule API disables auto-update"
   $blk = (Invoke-Http "GET" ($base + "/api/block") $ax).Text | ConvertFrom-Json
   Test-Ok ($blk.hash -match '^[0-9a-f]{64}$') "bridge block returns full-file hash"
+  $bpg = Invoke-Http "GET" ($base + "/api/page") $ax
+  $bpgd = $bpg.Text | ConvertFrom-Json
+  Test-Ok ($bpg.Status -eq 200 -and $bpgd.ok -eq $true -and $bpgd.hash -eq $blk.hash -and $bpgd.html.Contains("taskpilot-tasks")) "bridge page endpoint returns current html and hash"
   $bpage = (Invoke-Http "GET" ($base + "/") @{}).Text
   $r1 = Invoke-Http "POST" ($base + "/api/save") $ax (@{ html = $bpage; base = $blk.block } | ConvertTo-Json -Compress)
   Test-Ok ($r1.Status -eq 409) "bridge save rejects legacy page without hash"
@@ -953,10 +961,13 @@ Test-Run "Internal orchestration CLI, model policy, gate and clean sync" {
   $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T2")
   $qj = $q.StdOut | ConvertFrom-Json
   Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode-go/go-one") "paid task uses OpenCode Go when explicitly requested"
+  foreach ($sf in @("google_exhausted.json", "nvidia_exhausted.json", "quota.state", "cooldown")) { $p = Join-Path $stDir $sf; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }
   [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Explicit paid under free daily","folder":"Z","request":"x","agent":"opencode","model":"opencode-go/go-one"}'))
   $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T3")
   $qj = $q.StdOut | ConvertFrom-Json
-  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "nvidia/nvidia-one") "free_daily ignores explicit paid model and keeps free rotation"
+  Test-Ok ($q.ExitCode -eq 0 -and $qj.model -eq "opencode/free-one") "free_daily ignores explicit paid model and keeps free rotation"
+  [void](Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "mark-limit", "-Verdict", "FREE_LIMIT", "-Model", "opencode/free-one", "-RetryMin", "30"))
+  [void](Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "mark-limit", "-Verdict", "FREE_LIMIT", "-Model", "google/gem-one", "-RetryMin", "30"))
   [void](Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "add", "-Json", '{"title":"Explicit exhausted free","folder":"W","request":"x","agent":"opencode","model":"google/gem-one"}'))
   $q = Invoke-TestScript $hermesScript @("-Root", $r, "-Command", "qget", "-TaskId", "T4")
   $qj = $q.StdOut | ConvertFrom-Json
@@ -1050,6 +1061,14 @@ Test-Run "Board integrity, atomic writes and recovery (native)" {
   [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Keep A","folder":"Test","request":"x"}'))
   [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "add", "-Json", '{"title":"Keep B","folder":"Test","request":"x"}'))
   [void](Invoke-TestScript $mcp @("-Root", $r, "-Command", "update", "-Id", "T1", "-Json", '{"lastProgress":"second save"}'))
+  $archPath = Join-Path $r "System/Archive/T1.json"
+  $archObj = if (Test-Path -LiteralPath $archPath) { [System.IO.File]::ReadAllText($archPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } else { $null }
+  $t1Now = @(Get-TaskPilotTasks (Read-TaskPilotBoard $r).Data) | Where-Object { $_.id -eq 'T1' } | Select-Object -First 1
+  Test-Ok ($null -ne $archObj -and [bool]$t1Now.archivedAt -and $archObj.archivedAt -eq $t1Now.archivedAt -and $archObj.task.lastProgress -eq 'second save') "board write auto-archives task snapshot and sets archivedAt"
+  $t1Now.lastProgress = 'third save'
+  $at2 = Save-TaskPilotTaskArchive $r $t1Now '2099-01-01 00:00'
+  $archObj2 = [System.IO.File]::ReadAllText($archPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+  Test-Ok ($at2 -eq '2099-01-01 00:00' -and $t1Now.archivedAt -eq $at2 -and $archObj2.task.lastProgress -eq 'third save') "changed task refreshes archive snapshot"
   $idx = Join-Path $r "System/index.html"
   $before = [System.IO.File]::ReadAllText($idx, [System.Text.Encoding]::UTF8)
   $res = Invoke-TestScript (Join-Path $r "System/scripts/TaskPilot-Mcp.ps1") @("-Root", $r, "-Command", "list")
