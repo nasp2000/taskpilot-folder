@@ -265,6 +265,8 @@
     max-width: 175px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
   }
   .chip.path { color: #1749a8; background: #eef4ff; border-color: #cddcfb; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; gap: 1px; max-width: none; overflow: visible; }
+  button.chip { font-family: inherit; cursor: pointer; }
+  button.chip:hover { border-color: var(--accent); filter: brightness(1.12); }
   .chip-link, .chip-dl { background: none; border: 0; padding: 0 2px; margin: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
   .chip-link { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 2px; }
   .chip-link:hover, .chip-dl:hover { background: rgba(31, 95, 214, .14); }
@@ -2226,24 +2228,28 @@
     var folder = t.folder || '';
     var workLabel = 'Work/' + folder; var doneLabel = 'Done/' + folder;
     var chips = [];
-    chips.push('<span class="chip">' + esc(t.type) + '</span>');
-    if (t.template && t.template !== 'blank') chips.push('<span class="chip">Template: ' + esc(templateName(t.template)) + '</span>');
+    chips.push('<button type="button" class="chip" data-act="cycle-type" title="Click to change task type (DOC / MIXED / CODE)">' + esc(t.type) + '</button>');
+    if (t.template && t.template !== 'blank') chips.push('<button type="button" class="chip" data-act="edit" title="Click to edit template and fields in Rewrite">Template: ' + esc(templateName(t.template)) + '</button>');
     if (t.state === 'STARTED' || t.state === 'IN_PROGRESS') {
       chips.push('<span class="chip' + (t.checkpointReady ? ' start' : '') + '">' + (t.checkpointReady ? 'Checkpoint ready' : 'Run active') + '</span>');
     }
-    if (t.requiresReview) chips.push('<span class="chip">Approval required</span>');
-    if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip">Agent: ' + esc(agentName(t.agent)) + '</span>');
+    if (t.requiresReview) chips.push('<button type="button" class="chip" data-act="toggle-review" title="Click to turn approval-before-DONE off">Approval required</button>');
+    if (t.agent && t.agent !== 'copilot') {
+      var agentChoices = availableAgents().filter(function (a) { return a && a.id; });
+      if (agentChoices.length > 1) chips.push('<button type="button" class="chip" data-act="cycle-agent" title="Click to switch execution agent">Agent: ' + esc(agentName(t.agent)) + '</button>');
+      else chips.push('<span class="chip">Agent: ' + esc(agentName(t.agent)) + '</span>');
+    }
     if (t.model && t.agent !== 'copilot') chips.push('<span class="chip">Model: ' + esc(t.model) + '</span>');
-    if (t.agent && t.agent !== 'copilot') chips.push('<span class="chip policy-' + esc(String(t.modelPolicy || 'free_daily').replace(/[^a-z_]/g, '')) + '">Policy: ' + esc(policyShort(t.modelPolicy)) + '</span>');
+    if (t.agent && t.agent !== 'copilot') chips.push('<button type="button" class="chip policy-' + esc(String(t.modelPolicy || 'free_daily').replace(/[^a-z_]/g, '')) + '" data-act="cycle-policy" title="Click to switch Free daily / Paid (Go)">Policy: ' + esc(policyShort(t.modelPolicy)) + '</button>');
     if (t.modelFree && t.agent !== 'copilot') chips.push('<span class="chip">Free: ' + esc(t.modelFree) + '</span>');
     if (t.modelGo && t.agent !== 'copilot') chips.push('<span class="chip">Go: ' + esc(t.modelGo) + '</span>');
     if (t.modelUnlimited && t.agent !== 'copilot') chips.push('<span class="chip">Unlimited: ' + esc(t.modelUnlimited) + '</span>');
     if (t.session && t.agent !== 'copilot') chips.push('<span class="chip">Session: ' + esc(t.session) + '</span>');
-    chips.push('<span class="chip prio-' + esc(t.priority.toLowerCase()) + '">Priority: ' + esc(t.priority) + '</span>');
+    chips.push('<button type="button" class="chip prio-' + esc(t.priority.toLowerCase()) + '" data-act="cycle-priority" title="Click to change priority (High / Normal / Low)">Priority: ' + esc(t.priority) + '</button>');
     if (t.notBefore) chips.push('<span class="chip start">Starts from ' + esc(t.notBefore) + '</span>');
-    if (t.tools.trim()) chips.push('<span class="chip">Tools: ' + esc(t.tools) + '</span>');
+    if (t.tools.trim()) chips.push('<button type="button" class="chip" data-act="edit" title="Click to edit tools in Rewrite">Tools: ' + esc(t.tools) + '</button>');
     if (t.requester.trim()) chips.push('<span class="chip">Requested by ' + esc(t.requester) + '</span>');
-    if (t.requiresReview && t.state !== 'DONE' && t.state !== 'CANCELLED') chips.push('<span class="chip" title="The runner puts this task in REVIEW for your approval instead of DONE">Review required</span>');
+    if (t.requiresReview && t.state !== 'DONE' && t.state !== 'CANCELLED') chips.push('<button type="button" class="chip" data-act="toggle-review" title="The runner puts this task in REVIEW for your approval instead of DONE; click to turn off">Review required</button>');
 
     var body = '';
     body += fieldHtml('Request', t.request, 'wide');
@@ -2977,6 +2983,57 @@
       setDirty(true);
       renderAll();
       toast(tr.requiresReview ? 'Task ' + id + ' will wait in REVIEW for your approval instead of DONE.' : 'Task ' + id + ' can finish DONE without review.');
+      return;
+    }
+    if (act === 'cycle-policy') {
+      var tp = DATA.tasks[idx];
+      if (!tp) return;
+      var curPol = String(tp.modelPolicy || 'free_daily').toLowerCase() === 'paid' ? 'paid' : 'free_daily';
+      var nextPol = curPol === 'paid' ? 'free_daily' : 'paid';
+      if (nextPol === 'paid' && !window.confirm('Switch task ' + id + ' to Paid (Go)? Paid runs use your Go plan.')) return;
+      tp.modelPolicy = nextPol;
+      tp.updatedAt = nowLocal();
+      setDirty(true);
+      renderAll();
+      toast('Task ' + id + ' policy → ' + policyShort(nextPol) + '.');
+      return;
+    }
+    if (act === 'cycle-priority') {
+      var tpr = DATA.tasks[idx];
+      if (!tpr) return;
+      var prios = ['Normal', 'High', 'Low'];
+      var pi = prios.indexOf(tpr.priority);
+      tpr.priority = prios[(pi + 1) % prios.length];
+      tpr.updatedAt = nowLocal();
+      setDirty(true);
+      renderAll();
+      toast('Task ' + id + ' priority → ' + tpr.priority + '.');
+      return;
+    }
+    if (act === 'cycle-type') {
+      var tty = DATA.tasks[idx];
+      if (!tty) return;
+      var types = ['DOC', 'MIXED', 'CODE'];
+      var ti = types.indexOf(String(tty.type || 'DOC').toUpperCase());
+      tty.type = types[(ti + 1) % types.length];
+      tty.updatedAt = nowLocal();
+      setDirty(true);
+      renderAll();
+      toast('Task ' + id + ' type → ' + tty.type + '.');
+      return;
+    }
+    if (act === 'cycle-agent') {
+      var tag = DATA.tasks[idx];
+      if (!tag) return;
+      var choices = availableAgents().filter(function (a) { return a && a.id; });
+      if (!choices.length) return;
+      var ai = choices.findIndex(function (a) { return a.id === tag.agent; });
+      var nextAgent = choices[(ai + 1) % choices.length];
+      tag.agent = nextAgent.id;
+      tag.updatedAt = nowLocal();
+      setDirty(true);
+      renderAll();
+      toast('Task ' + id + ' agent → ' + nextAgent.name + '.');
       return;
     }
     if (act === 'approve') {
