@@ -129,7 +129,7 @@ Test-Run "Static layout, JSON blocks and script syntax" {
   Test-Ok (-not $h.Contains('id="s-runner-service"')) "settings no longer expose the obsolete continuous runner service option"
   Test-Ok ($h.Contains('class="schedule hidden" id="schedule-card"') -and $h.Contains('function activeDefaultAgentId()') -and $h.Contains("classList.toggle('hidden', !show)") -and $h.Contains('id="s-mode-label"')) "Copilot schedule card hidden unless Copilot is the active default agent"
   Test-Ok ($h.Contains('id="btn-schedule"') -and $h.Contains('>Settings</button>')) "settings button available independently of Copilot schedule card"
-  Test-Ok ($h.Contains('lastBridgeHash') -and $h.Contains('baseHash: cur.data.hash') -and $h.Contains('location.reload()')) "stale post-update page cannot overwrite new source and update reloads"
+  Test-Ok ($h.Contains('function mergeBoardData') -and $h.Contains('baseHash: remoteHash') -and $h.Contains('/api/page') -and $h.Contains('location.reload()')) "stale post-update page merges latest source and update reloads"
   Test-Ok ($h.Contains('id="s-theme"') -and -not $h.Contains('id="btn-theme"') -and $h.Contains('#btn-schedule { margin-left: auto; }') -and $h.Contains('justify-content: flex-start;') -and $h.Contains('input[type="time"]::-webkit-calendar-picker-indicator')) "theme option is inside settings, header actions left with Settings right, dark clock icon white"
   Test-Ok ($h.Contains('<details class="task-details">') -and $h.Contains('<summary>Request and details</summary>') -and -not $h.Contains("var sb = $('#btn-schedule'); if (sb) sb.classList.add('hidden');")) "tasks are collapsed by default and Settings stays visible on network page"
   Test-Ok (-not $h.Contains('id="btn-save"') -and -not $h.Contains('showSaveFilePicker') -and -not $h.Contains('saveFile')) "index has no Save index button or file-picker save path"
@@ -593,6 +593,55 @@ Test-Run "Watcher treats request.txt alone in Work folder as drop-in input" {
   try { (Get-Item -LiteralPath $inp).CreationTime = $old } catch { }
   $res2 = Invoke-TestScript $watch @("-Root", $r, "-Once", "-DryRun", "-NoOpen")
   Test-Ok ($res2.ExitCode -eq 0 -and $res2.StdOut -notmatch "Excel/request\.txt" -and $res2.StdOut -match "Excel/input\.txt") "request.txt beside normal inputs stays metadata only"
+}
+
+Test-Run "Watcher auto-creates drop-in tasks and runner updates work ledger" {
+  $r = New-TempRoot
+  $fake = Join-Path $r "System/fake-agent.ps1"
+  Write-TestText $fake @'
+$root = $env:TASKPILOT_ROOT; $id = $env:TASKPILOT_TASK_ID
+$dir = Join-Path $root "Done/Excel"; [void][System.IO.Directory]::CreateDirectory($dir)
+[System.IO.File]::WriteAllText((Join-Path $dir ($id + "_out.txt")), "ok")
+'@
+  $agPath = Join-Path $r "System/agents.json"
+  $ag = Get-Content -Raw -LiteralPath $agPath | ConvertFrom-Json
+  foreach ($a in @($ag.agents)) { if ($a.id -eq "opencode") { $a.command = $script:PS; $a.commandPaths = @(); $a.args = @("-NoProfile", "-File", $fake, "run") } }
+  Write-TestText $agPath (ConvertTo-Json -InputObject $ag -Depth 10)
+  $idxPath = Join-Path $r "System/index.html"
+  $html0 = [System.IO.File]::ReadAllText($idxPath, [System.Text.Encoding]::UTF8)
+  $m0 = [regex]::Match($html0, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>')
+  $obj0 = $m0.Groups[1].Value | ConvertFrom-Json
+  if ($null -eq $obj0.settings.automation) { $obj0.settings | Add-Member -NotePropertyName automation -NotePropertyValue ([pscustomobject]@{}) -Force }
+  $obj0.settings.automation | Add-Member -NotePropertyName defaultAgent -NotePropertyValue "opencode" -Force
+  $block0 = ConvertTo-Json -InputObject $obj0 -Depth 12
+  Write-TestText $idxPath ($html0.Substring(0, $m0.Groups[1].Index) + $block0 + $html0.Substring($m0.Groups[1].Index + $m0.Groups[1].Length))
+  $wdir = Join-Path $r "Work/Excel"; [void](New-Item -ItemType Directory -Force -Path $wdir)
+  $req = Join-Path $wdir "request.txt"; Write-TestText $req "Summarise the input file."
+  $inp = Join-Path $wdir "input.txt"; Write-TestText $inp "hello data"
+  $old = (Get-Date).AddMinutes(-30)
+  foreach ($f in @($req, $inp)) { (Get-Item -LiteralPath $f).LastWriteTime = $old; try { (Get-Item -LiteralPath $f).CreationTime = $old } catch { } }
+  $watch = Join-Path $r "System/scripts/TaskPilot-Watch.ps1"
+  $res = Invoke-TestScript $watch @("-Root", $r, "-Once", "-NoOpen") 60
+  $t1 = $null
+  for ($i = 0; $i -lt 80; $i++) {
+    $html = [System.IO.File]::ReadAllText($idxPath, [System.Text.Encoding]::UTF8)
+    $t1 = @(([regex]::Match($html, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks | Where-Object { $_.id -eq "T1" })[0]
+    if ($null -ne $t1 -and $t1.state -eq "DONE") { break }
+    Start-Sleep -Milliseconds 500
+  }
+  Test-Ok ($null -ne $t1 -and $t1.state -eq "DONE" -and $t1.folder -eq "Excel" -and $t1.agent -eq "opencode" -and $t1.request -match "Summarise the input file" -and $t1.request -match "Work/Excel/input.txt") "watcher creates drop-in task with request.txt metadata and runner completes it"
+  Test-Ok (-not (Test-Path -LiteralPath (Join-Path $r "System/state/last-trigger-prompt.txt"))) "drop-in handled by OpenCode does not trigger Copilot prompt"
+  $ledgerPath = Join-Path $r "System/state/work-ledger.json"
+  $led = [System.IO.File]::ReadAllText($ledgerPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+  $le = $led.files.PSObject.Properties['Excel/input.txt'].Value
+  $lreq = $led.files.PSObject.Properties['Excel/request.txt']
+  Test-Ok ($null -ne $le -and $le.task -eq "T1" -and $le.state -eq "DONE" -and @($le.outputs) -contains "Excel/T1_out.txt" -and $null -eq $lreq) "runner marks linked Work input DONE with outputs in ledger"
+  $execTxt = if (Test-Path -LiteralPath (Join-Path $r "System/logs/execution.md")) { [System.IO.File]::ReadAllText((Join-Path $r "System/logs/execution.md"), [System.Text.Encoding]::UTF8) } else { "" }
+  Test-Ok ($execTxt -match "\| T1 \| DONE " -and $execTxt -match "Excel/T1_out.txt") "runner appends DONE line to execution.md"
+  $res2 = Invoke-TestScript $watch @("-Root", $r, "-Once", "-NoOpen") 60
+  $html2 = [System.IO.File]::ReadAllText($idxPath, [System.Text.Encoding]::UTF8)
+  $tasks2 = @(([regex]::Match($html2, '(?s)<script id="taskpilot-tasks" type="application/json">\s*(.*?)\s*</script>').Groups[1].Value | ConvertFrom-Json).tasks)
+  Test-Ok ($res2.ExitCode -eq 0 -and @($tasks2).Count -eq 1 -and $res2.StdOut -match "no pending work") "settled DONE drop-in is not duplicated on the next scan"
 }
 
 Test-Run "Web server auth, save/conflict and agent endpoints (fake CLI)" {

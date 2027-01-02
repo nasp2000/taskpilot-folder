@@ -18,7 +18,9 @@
       (unlocked desktop), automatically pastes the prompt and presses Enter (-NoAutoPaste disables
       that; -NoOpen copies only).
 
-  It NEVER writes System/index.html, Work/, the ledger or the database. It only reads them and writes
+  It never edits Work/ or Done/ inputs. For settled Work drop-ins it creates the board task in
+  System/index.html and links it in System/state/work-ledger.json deterministically (no LLM), syncs
+  ledger state from the board, then launches the CLI runner or prompts Copilot. It also writes
   System/state/last-trigger-prompt.txt, System/state/watch-state.json, System/logs/watch.log and the
   automatic handover sidecars Done/<folder>/T<n>.handover.md for DONE tasks.
 
@@ -166,58 +168,7 @@ function Test-ScheduleOpen($Settings, [datetime]$Now) {
 }
 
 function Get-WorkFiles {
-  $workDir = Join-Path $Root "Work"
-  $out = New-Object System.Collections.ArrayList
-  if (-not (Test-Path -LiteralPath $workDir)) { return $out }
-  $workDir = (Resolve-Path -LiteralPath $workDir).Path
-  $files = Get-ChildItem -LiteralPath $workDir -Recurse -File -Force -ErrorAction SilentlyContinue
-  # Request-only folder: request.* is the drop-in input when no other Work input exists in that folder.
-  $folderHasInput = @{}
-  foreach ($f in $files) {
-    $rel = $f.FullName.Substring($workDir.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
-    $parts = $rel.Split('/')
-    $inExample = $false
-    for ($i = 0; $i -lt ($parts.Length - 1); $i++) {
-      if ($parts[$i] -ieq "Example") { $inExample = $true; break }
-    }
-    if ($inExample) { continue }
-    $name = $f.Name
-    if ($name -match '^(?i)(request\.(txt|md)|_request\.txt)$') { continue }
-    if ($name.StartsWith("~$") -or $name.StartsWith(".") -or ($name -match '(?i)\.tmp$')) { continue }
-    $folderKey = ""
-    if ($parts.Length -gt 1) { $folderKey = (($parts[0..($parts.Length - 2)]) -join '/').ToLowerInvariant() }
-    $folderHasInput[$folderKey] = $true
-  }
-  foreach ($f in $files) {
-    $rel = $f.FullName.Substring($workDir.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
-    $parts = $rel.Split('/')
-    $inExample = $false
-    for ($i = 0; $i -lt ($parts.Length - 1); $i++) {
-      if ($parts[$i] -ieq "Example") { $inExample = $true; break }
-    }
-    if ($inExample) { continue }
-    $name = $f.Name
-    $isRequest = ($name -match '^(?i)(request\.(txt|md)|_request\.txt)$')
-    if ($name.StartsWith("~$") -or $name.StartsWith(".") -or ($name -match '(?i)\.tmp$')) { continue }
-    if ($isRequest) {
-      $folderKey = ""
-      if ($parts.Length -gt 1) { $folderKey = (($parts[0..($parts.Length - 2)]) -join '/').ToLowerInvariant() }
-      if ($folderHasInput.ContainsKey($folderKey) -and $folderHasInput[$folderKey]) { continue }
-    }
-    $sha = ""
-    try { $sha = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() } catch { $sha = "" }
-    $newest = $f.LastWriteTimeUtc
-    try { if ($f.CreationTimeUtc -gt $newest) { $newest = $f.CreationTimeUtc } } catch { }
-    [void]$out.Add([pscustomobject]@{
-      Rel = $rel
-      Size = [int64]$f.Length
-      Modified = $f.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", $Inv)
-      Sha256 = $sha
-      NewestUtc = $newest
-      FullName = $f.FullName
-    })
-  }
-  return $out
+  return @(Get-TaskPilotWorkInputs $Root)
 }
 
 function Test-OutputsExist($Outputs) {
@@ -535,6 +486,21 @@ function Invoke-Scan {
   }
   if (-not $scheduleOpen) { Write-Host ("[" + $nowText + "] manual Run now: schedule closed ignored") }
 
+  # Deterministic bookkeeping: board task state -> work ledger, then create drop-in tasks from settled Work files (no LLM).
+  if (-not $DryRun) {
+    try {
+      Sync-TaskPilotWorkLedgerFromBoard $Root
+      $dropIns = @(Sync-TaskPilotDropInTasks -RootPath $Root -Now $now -RunNow:$RunNow)
+      if ($dropIns.Count -gt 0) {
+        $made = @($dropIns | ForEach-Object { [string](Get-TaskPilotProp $_ 'id' '') + ' (' + [string](Get-TaskPilotProp $_ 'title' '') + ')' })
+        Add-WatchLog ("- " + $nowText + " | drop-in tasks created: " + (($made -join '; ')))
+        try { $data = Get-TaskData } catch { }
+      }
+    } catch {
+      Add-WatchLog ("- " + $nowText + " | WATCH_ERROR drop-in: " + $_.Exception.Message)
+    }
+  }
+
   # CLI agents: launch a detached one-at-a-time chain, wait until a session starts (max 180s), then return to sleep.
   $cliPendingIds = @()
   $cliActive = $false
@@ -698,22 +664,22 @@ function Invoke-Scan {
   $nowUtc = $now.ToUniversalTime()
   $ledger = Get-LedgerMap
   $pendingFiles = New-Object System.Collections.ArrayList
+  $boardTaskById = @{}
+  foreach ($bt in @($data.tasks)) { if ($null -ne $bt) { $boardTaskById[[string]$bt.id] = $bt } }
   foreach ($wf in @(Get-WorkFiles)) {
     if ((-not $RunNow) -and $null -ne $wf.NewestUtc -and (($nowUtc - $wf.NewestUtc).TotalMinutes -lt $settleMinutes)) { $settling++; continue }
     $entry = $null
     if ($ledger.ContainsKey($wf.Rel)) { $entry = $ledger[$wf.Rel] }
-    if ($null -ne $entry -and ([string]$entry.state).ToUpperInvariant() -eq "DONE") {
-      $sameSize = ($null -ne $entry.size) -and ([int64]$entry.size -eq $wf.Size)
-      $sameMod = ((Normalize-Modified ([string]$entry.modified)) -eq (Normalize-Modified $wf.Modified))
-      $entryHash = ""
-      if ($null -ne $entry.sha256) { $entryHash = ([string]$entry.sha256).ToLowerInvariant() }
-      $sameHash = ($entryHash -ne "" -and $wf.Sha256 -ne "" -and $entryHash -eq $wf.Sha256)
-      $fingerprintOk = $false
-      if ($entryHash -ne "") { $fingerprintOk = $sameHash }
-      else { $fingerprintOk = ($sameSize -and $sameMod) }
-      $outs = @()
-      if ($null -ne $entry.outputs) { $outs = @($entry.outputs) }
-      if ($fingerprintOk -and (Test-OutputsExist $outs)) { continue }
+    if ($null -ne $entry) {
+      $entryState = ([string]$entry.state).ToUpperInvariant()
+      $fingerprintOk = Test-TaskPilotLedgerFingerprint $entry $wf
+      if ($entryState -eq "DONE" -and $fingerprintOk -and (Test-TaskPilotWorkOutputs $Root (Get-TaskPilotProp $entry 'outputs' @()))) { continue }
+      if ($entryState -eq "CANCELLED" -and $fingerprintOk) { continue }
+      $entryTaskId = [string](Get-TaskPilotProp $entry 'task' '')
+      if ($entryTaskId -and $fingerprintOk -and $boardTaskById.ContainsKey($entryTaskId)) {
+        $linkedState = ([string]$boardTaskById[$entryTaskId].state).ToUpperInvariant()
+        if (@('NEW','STARTED','IN_PROGRESS','REOPEN','REVIEW','BLOCKED') -contains $linkedState) { continue }
+      }
     }
     $reason = "new"
     if ($null -ne $entry) {

@@ -58,12 +58,17 @@ function Get-TaskPilotNowText {
 }
 function Get-TaskPilotProp($Obj, [string]$Name, $Default = $null) {
   if ($null -eq $Obj) { return $Default }
+  if ($Obj -is [System.Collections.IDictionary]) {
+    if ($Obj.Contains($Name)) { $v = $Obj[$Name]; if ($null -eq $v) { return $Default }; return $v }
+    return $Default
+  }
   $p = $Obj.PSObject.Properties[$Name]
   if ($null -eq $p -or $null -eq $p.Value) { return $Default }
   return $p.Value
 }
 function Set-TaskPilotProp($Obj, [string]$Name, $Value) {
   if ($null -eq $Obj) { return }
+  if ($Obj -is [System.Collections.IDictionary]) { $Obj[$Name] = $Value; return }
   if ($Obj.PSObject.Properties.Name -contains $Name) { $Obj.$Name = $Value }
   else { [void]($Obj | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force) }
 }
@@ -267,6 +272,380 @@ function ConvertTo-TaskPilotCleanFolder([string]$Folder) {
   return ($parts -join '/')
 }
 
+function Get-TaskPilotWorkInputs([string]$RootPath) {
+  $workDir = Join-Path $RootPath 'Work'
+  $out = New-Object System.Collections.ArrayList
+  if (-not (Test-Path -LiteralPath $workDir -PathType Container)) { return @() }
+  $workDir = (Resolve-Path -LiteralPath $workDir).Path
+  $items = New-Object System.Collections.ArrayList
+  $folderHasInput = @{}
+  foreach ($f in @(Get-ChildItem -LiteralPath $workDir -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+    $rel = $f.FullName.Substring($workDir.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
+    if (-not $rel) { continue }
+    $parts = $rel.Split('/')
+    $inExample = $false
+    for ($i = 0; $i -lt ($parts.Length - 1); $i++) { if ($parts[$i] -ieq 'Example') { $inExample = $true; break } }
+    if ($inExample) { continue }
+    $name = $f.Name
+    if ($name.StartsWith('~$') -or $name.StartsWith('.') -or ($name -match '(?i)\.tmp$')) { continue }
+    $folder = ''
+    if ($parts.Length -gt 1) { $folder = (($parts[0..($parts.Length - 2)]) -join '/') }
+    $isRequest = ($name -match '^(?i)(request\.(txt|md)|_request\.txt)$')
+    if (-not $isRequest) { $folderHasInput[$folder.ToLowerInvariant()] = $true }
+    [void]$items.Add([pscustomobject]@{ File = $f; Rel = $rel; Folder = $folder; Name = $name; IsRequest = $isRequest })
+  }
+  foreach ($it in $items) {
+    if ($it.IsRequest -and $folderHasInput.ContainsKey($it.Folder.ToLowerInvariant()) -and $folderHasInput[$it.Folder.ToLowerInvariant()]) { continue }
+    $sha = ''
+    try { $sha = (Get-FileHash -LiteralPath $it.File.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() } catch { $sha = '' }
+    $newest = $it.File.LastWriteTimeUtc
+    try { if ($it.File.CreationTimeUtc -gt $newest) { $newest = $it.File.CreationTimeUtc } } catch { }
+    [void]$out.Add([pscustomobject]@{
+      Rel = $it.Rel; Folder = $it.Folder; Name = $it.Name; IsRequest = $it.IsRequest
+      Size = [int64]$it.File.Length
+      Modified = $it.File.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+      Sha256 = $sha; NewestUtc = $newest; FullName = $it.File.FullName
+    })
+  }
+  return @($out.ToArray())
+}
+function Get-TaskPilotWorkLedgerPath([string]$RootPath) { return (Join-Path $RootPath 'System/state/work-ledger.json') }
+function Lock-TaskPilotWorkLedger([int]$TimeoutMs = 15000) {
+  $m = New-Object System.Threading.Mutex($false, 'Local\TaskPilotWorkLedgerWrite')
+  $got = $false
+  try { $got = $m.WaitOne($TimeoutMs) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+  if (-not $got) { try { $m.Dispose() } catch { }; throw 'TaskPilot work ledger is busy (timed out waiting for the write lock)' }
+  return $m
+}
+function Unlock-TaskPilotWorkLedger($Mutex) {
+  if ($null -eq $Mutex) { return }
+  try { $Mutex.ReleaseMutex() } catch { }
+  try { $Mutex.Dispose() } catch { }
+}
+function Read-TaskPilotWorkLedger([string]$RootPath) {
+  $ledger = [ordered]@{ schema = 'taskpilot.work-ledger.v1'; updated = ''; files = [ordered]@{} }
+  $p = Get-TaskPilotWorkLedgerPath $RootPath
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $ledger }
+  try {
+    $obj = Read-TaskPilotUtf8 $p | ConvertFrom-Json
+    if ($obj -and $obj.schema) { $ledger.schema = [string]$obj.schema }
+    if ($obj -and $obj.updated) { $ledger.updated = [string]$obj.updated }
+    if ($obj -and $obj.files) {
+      foreach ($pr in $obj.files.PSObject.Properties) {
+        if ($null -eq $pr.Value) { continue }
+        $entry = [ordered]@{}
+        foreach ($q in $pr.Value.PSObject.Properties) { $entry[$q.Name] = $q.Value }
+        $ledger.files[$pr.Name] = $entry
+      }
+    }
+  } catch { }
+  return $ledger
+}
+function Save-TaskPilotWorkLedger([string]$RootPath, $Ledger) {
+  $p = Get-TaskPilotWorkLedgerPath $RootPath
+  $snapDir = Join-Path (Join-Path (Join-Path $RootPath 'System') 'Archive') 'state-snapshots'
+  if (Test-Path -LiteralPath $p -PathType Leaf) {
+    if (-not (Test-Path -LiteralPath $snapDir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $snapDir) }
+    $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+    $snap = Join-Path $snapDir ('work-ledger-' + $stamp + '.json')
+    $n = 2
+    while (Test-Path -LiteralPath $snap) { $snap = Join-Path $snapDir ('work-ledger-' + $stamp + '-' + $n + '.json'); $n++ }
+    try { Copy-Item -LiteralPath $p -Destination $snap -Force } catch { }
+  }
+  $Ledger['updated'] = Get-TaskPilotNowText
+  Write-TaskPilotFileAtomic $p ((ConvertTo-Json -InputObject $Ledger -Depth 12) + "`n")
+}
+function Update-TaskPilotWorkLedger([string]$RootPath, [scriptblock]$Mutator) {
+  $mutex = Lock-TaskPilotWorkLedger
+  try {
+    $ledger = Read-TaskPilotWorkLedger $RootPath
+    $changed = & $Mutator $ledger
+    if ($changed) { Save-TaskPilotWorkLedger $RootPath $ledger }
+    return [bool]$changed
+  } finally { Unlock-TaskPilotWorkLedger $mutex }
+}
+function ConvertTo-TaskPilotOutputList([string]$OutputsCsv) {
+  $out = New-Object System.Collections.ArrayList
+  if ([string]::IsNullOrWhiteSpace($OutputsCsv)) { return @() }
+  foreach ($raw in @($OutputsCsv -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+    $rel = ([string]$raw).Replace('\','/').Trim().TrimStart('/')
+    if ($rel -match '(?i)^Done/') { $rel = $rel.Substring(5) }
+    if ($rel -and -not ($out -contains $rel)) { [void]$out.Add($rel) }
+  }
+  return @($out.ToArray())
+}
+function Test-TaskPilotWorkOutputs([string]$RootPath, $Outputs) {
+  if ($null -eq $Outputs) { return $false }
+  $list = @($Outputs)
+  if ($list.Count -eq 0) { return $false }
+  $doneRoot = Join-Path $RootPath 'Done'
+  foreach ($o in $list) {
+    $rel = ([string]$o).Trim()
+    if ([string]::IsNullOrWhiteSpace($rel)) { return $false }
+    $path = Join-Path $doneRoot ($rel.Replace('\','/'))
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+  }
+  return $true
+}
+function ConvertTo-TaskPilotModifiedKey([string]$Value) {
+  $v = ([string]$Value).Trim()
+  if (-not $v) { return '' }
+  try {
+    $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+    $dt = [datetime]::Parse($v, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
+    return $dt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+  } catch { return $v }
+}
+function Test-TaskPilotLedgerFingerprint($Entry, $WorkFile) {
+  if ($null -eq $Entry -or $null -eq $WorkFile) { return $false }
+  $entrySha = ([string](Get-TaskPilotProp $Entry 'sha256' '')).Trim().ToLowerInvariant()
+  $inputSha = ([string](Get-TaskPilotProp $WorkFile 'Sha256' '')).Trim().ToLowerInvariant()
+  if ($entrySha) { return ($inputSha -and $entrySha -eq $inputSha) }
+  $sameSize = ($null -ne (Get-TaskPilotProp $Entry 'size' $null)) -and ([int64](Get-TaskPilotProp $Entry 'size' 0) -eq [int64](Get-TaskPilotProp $WorkFile 'Size' 0))
+  $sameMod = ((ConvertTo-TaskPilotModifiedKey ([string](Get-TaskPilotProp $Entry 'modified' ''))) -eq (ConvertTo-TaskPilotModifiedKey ([string](Get-TaskPilotProp $WorkFile 'Modified' ''))))
+  return ($sameSize -and $sameMod)
+}
+function Test-TaskPilotWorkFileInFolder([string]$Rel, [string]$Folder) {
+  $f = ConvertTo-TaskPilotCleanFolder $Folder
+  if ($f) { return $Rel.StartsWith($f + '/', [System.StringComparison]::OrdinalIgnoreCase) }
+  return ($Rel -notmatch '/')
+}
+function Update-TaskPilotWorkLedgerForTask([string]$RootPath, [string]$TaskId, [string]$State, [string]$OutputsCsv = "") {
+  if ([string]::IsNullOrWhiteSpace($TaskId)) { return }
+  $targetState = if ($State -eq 'REVIEW') { 'DONE' } else { $State }
+  $outList = @(ConvertTo-TaskPilotOutputList $OutputsCsv)
+  $now = Get-TaskPilotNowText
+  [void](Update-TaskPilotWorkLedger $RootPath {
+    param($ledger)
+    $changed = $false
+    foreach ($key in @($ledger.files.Keys)) {
+      $e = $ledger.files[$key]
+      if ([string](Get-TaskPilotProp $e 'task' '') -ine $TaskId) { continue }
+      $eChanged = $false
+      if ([string](Get-TaskPilotProp $e 'state' '') -ne $targetState) { $e['state'] = $targetState; $eChanged = $true }
+      if ($targetState -eq 'DONE' -and $outList.Count -gt 0) {
+        $oldOut = @(Get-TaskPilotProp $e 'outputs' @())
+        if ((@($oldOut) -join '|') -ne (@($outList) -join '|')) { $e['outputs'] = @($outList); $eChanged = $true }
+      } elseif ($targetState -ne 'DONE') {
+        $oldOut = @(Get-TaskPilotProp $e 'outputs' @())
+        if ($oldOut.Count -gt 0) { $e['outputs'] = @(); $eChanged = $true }
+      }
+      if ($eChanged) {
+        $e['updatedAt'] = $now
+        $changed = $true
+      }
+    }
+    return $changed
+  })
+}
+function Link-TaskPilotWorkInputsToTask([string]$RootPath, $Task) {
+  $id = [string](Get-TaskPilotProp $Task 'id' '')
+  if (-not $id) { return }
+  $folder = ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $Task 'folder' ''))
+  $inputs = @(Get-TaskPilotWorkInputs $RootPath | Where-Object { Test-TaskPilotWorkFileInFolder $_.Rel $folder })
+  if ($inputs.Count -eq 0) { return }
+  $now = Get-TaskPilotNowText
+  [void](Update-TaskPilotWorkLedger $RootPath {
+    param($ledger)
+    $changed = $false
+    foreach ($inp in $inputs) {
+      $old = $null
+      if ($ledger.files.Contains($inp.Rel)) { $old = $ledger.files[$inp.Rel] }
+      if ($null -ne $old) {
+        $ot = [string](Get-TaskPilotProp $old 'task' '')
+        $os = [string](Get-TaskPilotProp $old 'state' '')
+        if ($ot -and $ot -ine $id) { continue }
+        if ($os -eq 'DONE' -and (Test-TaskPilotLedgerFingerprint $old $inp) -and (Test-TaskPilotWorkOutputs $RootPath (Get-TaskPilotProp $old 'outputs' @()))) { continue }
+        if ($os -eq 'CANCELLED' -and (Test-TaskPilotLedgerFingerprint $old $inp)) { continue }
+      }
+      $ledger.files[$inp.Rel] = [ordered]@{ task = $id; state = 'IN_PROGRESS'; size = [int64]$inp.Size; modified = [string]$inp.Modified; sha256 = [string]$inp.Sha256; outputs = @(); updatedAt = $now }
+      $changed = $true
+    }
+    return $changed
+  })
+}
+function Sync-TaskPilotWorkLedgerFromBoard([string]$RootPath) {
+  $board = Read-TaskPilotBoard $RootPath
+  $ledger = Read-TaskPilotWorkLedger $RootPath
+  $linked = @{}
+  foreach ($key in @($ledger.files.Keys)) {
+    $tid = [string](Get-TaskPilotProp $ledger.files[$key] 'task' '')
+    if ($tid) { $linked[$tid] = $true }
+  }
+  foreach ($t in @(Get-TaskPilotTasks $board.Data)) {
+    $id = [string](Get-TaskPilotProp $t 'id' '')
+    if (-not $id -or -not $linked.ContainsKey($id)) { continue }
+    $state = ([string](Get-TaskPilotProp $t 'state' '')).ToUpperInvariant()
+    if ($state -eq 'DONE' -or $state -eq 'REVIEW') {
+      $out = [string](Get-TaskPilotProp $t 'output' '')
+      $outList = @(ConvertTo-TaskPilotOutputList $out)
+      if ($outList.Count -gt 0 -and (Test-TaskPilotWorkOutputs $RootPath $outList)) {
+        Update-TaskPilotWorkLedgerForTask $RootPath $id 'DONE' $out
+      }
+    } elseif ($state -eq 'CANCELLED') {
+      Update-TaskPilotWorkLedgerForTask $RootPath $id 'CANCELLED'
+    } elseif ($state -eq 'BLOCKED') {
+      Update-TaskPilotWorkLedgerForTask $RootPath $id 'BLOCKED'
+    } elseif ($state -eq 'REOPEN' -or $state -eq 'NEW') {
+      Update-TaskPilotWorkLedgerForTask $RootPath $id 'PENDING'
+    } elseif ($state -eq 'STARTED' -or $state -eq 'IN_PROGRESS') {
+      Update-TaskPilotWorkLedgerForTask $RootPath $id 'IN_PROGRESS'
+    }
+  }
+}
+function New-TaskPilotDropInProps([string]$RootPath, [string]$Folder, $Inputs, [string]$Notes) {
+  $inputs = @($Inputs)
+  $requestInput = $null
+  foreach ($inp in $inputs) { if ($inp.IsRequest) { $requestInput = $inp; break } }
+  $nonReq = @($inputs | Where-Object { -not $_.IsRequest })
+  $rels = @($inputs | ForEach-Object { $_.Rel })
+  $reqText = ''
+  if ($null -ne $requestInput) { try { $reqText = (Read-TaskPilotUtf8 $requestInput.FullName).Trim() } catch { $reqText = '' } }
+  if (-not $reqText) {
+    $rdir = Join-Path $RootPath 'Work'
+    if ($Folder) { foreach ($seg in ($Folder -split '/')) { $rdir = Join-Path $rdir $seg } }
+    foreach ($rn in @('request.txt','request.md','_request.txt')) {
+      $rp = Join-Path $rdir $rn
+      if (Test-Path -LiteralPath $rp -PathType Leaf) {
+        try { $reqText = (Read-TaskPilotUtf8 $rp).Trim() } catch { $reqText = '' }
+        if ($reqText) { break }
+      }
+    }
+  }
+  $fileList = (@($rels | ForEach-Object { 'Work/' + $_ }) -join ', ')
+  if (-not $reqText) {
+    $reqText = 'Process ' + $fileList + ' following the folder instructions, examples and templates.'
+  } elseif ($nonReq.Count -gt 0) {
+    $reqText = $reqText + "`n`nFiles: " + $fileList
+  }
+  $title = ''
+  if ($Folder) {
+    $leaf = [string](($Folder -split '/')[-1])
+    if ($nonReq.Count -eq 1 -and $null -eq $requestInput) { $title = [System.IO.Path]::GetFileNameWithoutExtension($nonReq[0].Name) }
+    elseif ($nonReq.Count -eq 0 -and $null -ne $requestInput) { $title = $leaf + ' request' }
+    else { $title = $leaf }
+  } else {
+    if ($nonReq.Count -eq 1) { $title = [System.IO.Path]::GetFileNameWithoutExtension($nonReq[0].Name) } else { $title = 'Work request' }
+  }
+  $title = ConvertTo-TaskPilotShortTitle $title ''
+  if ([string]::IsNullOrWhiteSpace($title)) { $title = 'Work drop-in' }
+  $codeExt = @('.py','.js','.ts','.tsx','.jsx','.ps1','.sh','.bash','.cs','.java','.c','.h','.cpp','.hpp','.rs','.go','.rb','.php','.sql','.html','.css','.json','.yaml','.yml','.xml','.bat','.cmd','.vbs')
+  $code = 0; $other = 0
+  foreach ($inp in $nonReq) {
+    $ext = [System.IO.Path]::GetExtension($inp.Name).ToLowerInvariant()
+    if ($codeExt -contains $ext) { $code++ } else { $other++ }
+  }
+  $type = if ($code -gt 0 -and $other -eq 0) { 'CODE' } elseif ($code -gt 0 -and $other -gt 0) { 'MIXED' } else { 'DOC' }
+  $doneDir = if ($Folder) { 'Done/' + $Folder } else { 'Done/' }
+  $criteria = 'Deliverables follow the request and folder instructions/examples; output files exist in ' + $doneDir + ' (never Work/, Example/ or request.*).'
+  return @{
+    title = $title; folder = $Folder; request = $reqText; criteria = $criteria
+    type = $type; template = 'blank'; priority = 'Normal'; notes = $Notes
+  }
+}
+$script:TaskPilotDropInMutator = {
+  param($data, $ctx)
+  $created = New-Object System.Collections.ArrayList
+  foreach ($g in @($ctx.Groups)) {
+    $task = New-TaskPilotTask $data $g.Props $ctx.Root
+    [void]$created.Add($task)
+  }
+  return @($created.ToArray())
+}
+function Sync-TaskPilotDropInTasks([string]$RootPath, [datetime]$Now = (Get-Date), [switch]$RunNow, [switch]$DryRun) {
+  $board = Read-TaskPilotBoard $RootPath
+  $ledger = Read-TaskPilotWorkLedger $RootPath
+  $inputs = @(Get-TaskPilotWorkInputs $RootPath)
+  $openStates = @('NEW','STARTED','IN_PROGRESS','REOPEN','REVIEW','BLOCKED')
+  $tasks = @(Get-TaskPilotTasks $board.Data)
+  $taskById = @{}
+  foreach ($t in $tasks) { $tid = [string](Get-TaskPilotProp $t 'id' ''); if ($tid) { $taskById[$tid] = $t } }
+  $cut = $Now.ToUniversalTime().AddMinutes(-15)
+  $pending = New-Object System.Collections.ArrayList
+  foreach ($inp in $inputs) {
+    if (-not $RunNow -and $null -ne $inp.NewestUtc -and ($inp.NewestUtc -gt $cut)) { continue }
+    $entry = $null
+    if ($ledger.files.Contains($inp.Rel)) { $entry = $ledger.files[$inp.Rel] }
+    $fpOk = $false
+    if ($null -ne $entry) { $fpOk = Test-TaskPilotLedgerFingerprint $entry $inp }
+    if ($null -ne $entry) {
+      $st = ([string](Get-TaskPilotProp $entry 'state' '')).ToUpperInvariant()
+      if ($st -eq 'DONE' -and $fpOk -and (Test-TaskPilotWorkOutputs $RootPath (Get-TaskPilotProp $entry 'outputs' @()))) { continue }
+      if ($st -eq 'CANCELLED' -and $fpOk) { continue }
+      $tid = [string](Get-TaskPilotProp $entry 'task' '')
+      if ($tid -and $taskById.ContainsKey($tid) -and $fpOk) {
+        $tstate = ([string](Get-TaskPilotProp $taskById[$tid] 'state' '')).ToUpperInvariant()
+        if ($openStates -contains $tstate) { continue }
+      }
+    }
+    [void]$pending.Add([pscustomobject]@{ Input = $inp; Entry = $entry; Folder = $inp.Folder })
+  }
+  if ($pending.Count -eq 0) { return @() }
+  $groups = @{}
+  foreach ($p in $pending) {
+    $gk = ([string]$p.Folder).ToLowerInvariant()
+    if (-not $groups.ContainsKey($gk)) { $groups[$gk] = New-Object System.Collections.ArrayList }
+    [void]$groups[$gk].Add($p)
+  }
+  $toCreate = New-Object System.Collections.ArrayList
+  $existingGroups = New-Object System.Collections.ArrayList
+  foreach ($gk in @($groups.Keys | Sort-Object)) {
+    $items = @($groups[$gk].ToArray() | Sort-Object { $_.Input.Rel })
+    $inpList = @($items | ForEach-Object { $_.Input })
+    $rels = @($items | ForEach-Object { $_.Input.Rel })
+    $folder = ConvertTo-TaskPilotCleanFolder ([string]$items[0].Input.Folder)
+    $notes = 'Auto drop-in: ' + ($rels -join ', ')
+    $match = $null
+    foreach ($t in $tasks) {
+      if ([string](Get-TaskPilotProp $t 'notes' '') -eq $notes -and ((ConvertTo-TaskPilotCleanFolder ([string](Get-TaskPilotProp $t 'folder' ''))) -ieq $folder)) {
+        $ts = ([string](Get-TaskPilotProp $t 'state' '')).ToUpperInvariant()
+        if ($openStates -contains $ts) { $match = $t; break }
+      }
+    }
+    if ($null -ne $match) {
+      [void]$existingGroups.Add([pscustomobject]@{ TaskId = [string](Get-TaskPilotProp $match 'id' ''); Items = $items })
+      continue
+    }
+    $props = New-TaskPilotDropInProps $RootPath $folder $inpList $notes
+    [void]$toCreate.Add([pscustomobject]@{ Props = $props; Items = $items; Folder = $folder })
+  }
+  if ($DryRun) {
+    $planned = @()
+    foreach ($g in $toCreate) { $planned += [pscustomobject]@{ Folder = $g.Folder; Title = $g.Props['title']; Request = $g.Props['request'] } }
+    return @($planned)
+  }
+  $createdTasks = @()
+  if ($toCreate.Count -gt 0) {
+    $tx = Invoke-TaskPilotBoardTransaction -Root $RootPath -Mutator $script:TaskPilotDropInMutator -Context @{ Root = $RootPath; Groups = @($toCreate.ToArray()) }
+    $createdTasks = @($tx.Result)
+  }
+  $links = New-Object System.Collections.ArrayList
+  $createdOut = New-Object System.Collections.ArrayList
+  for ($i = 0; $i -lt $createdTasks.Count; $i++) {
+    if ($i -lt $toCreate.Count) {
+      $t = $createdTasks[$i]
+      [void]$links.Add([pscustomobject]@{ TaskId = [string](Get-TaskPilotProp $t 'id' ''); Items = $toCreate[$i].Items })
+      [void]$createdOut.Add($t)
+    }
+  }
+  foreach ($eg in $existingGroups) { [void]$links.Add([pscustomobject]@{ TaskId = $eg.TaskId; Items = $eg.Items }) }
+  if ($links.Count -gt 0) {
+    $nowText = $Now.ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)
+    [void](Update-TaskPilotWorkLedger $RootPath {
+      param($ledg)
+      $changed = $false
+      foreach ($lk in $links) {
+        foreach ($it in @($lk.Items)) {
+          $inp = $it.Input
+          $ledg.files[$inp.Rel] = [ordered]@{ task = [string]$lk.TaskId; state = 'PENDING'; size = [int64]$inp.Size; modified = [string]$inp.Modified; sha256 = [string]$inp.Sha256; outputs = @(); updatedAt = $nowText }
+          $changed = $true
+        }
+      }
+      return $changed
+    })
+  }
+  return @($createdOut.ToArray())
+}
 function Get-TaskPilotTemplateReviewDefault([string]$RootPath, [string]$TemplateId) {
   if ([string]::IsNullOrWhiteSpace($RootPath) -or [string]::IsNullOrWhiteSpace($TemplateId)) { return $false }
   $tp = Join-Path (Join-Path $RootPath 'System') 'task_templates.json'

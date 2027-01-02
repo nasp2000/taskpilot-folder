@@ -1,6 +1,6 @@
 # System state — Work ledger (JSON)
 
-`update-state.json` (gitignored): self-update state (`System/automations/SELF_UPDATE.md`). `work-ledger.json` = authoritative tracking of every input in `Work/` (outside `Example/`/`request.*`); Copilot updates it, flow supplies metadata (`Name`, `Size`, `Modified`). `System/database/TaskPilot_Database.xlsx` = view only.
+`update-state.json` (gitignored): self-update state (`System/automations/SELF_UPDATE.md`). `work-ledger.json` = authoritative tracking of every input in `Work/` (outside `Example/`/`request.*`); the watcher creates/links drop-in entries and the runner writes final state/outputs deterministically (Copilot/agents may update it on manual flows), flow supplies metadata (`Name`, `Size`, `Modified`). `System/database/TaskPilot_Database.xlsx` = view only.
 
 ```json
 { "schema": "taskpilot.work-ledger.v1", "updated": "2026-12-27 23:50",

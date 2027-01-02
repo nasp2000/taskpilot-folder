@@ -126,6 +126,19 @@ function Initialize-RunnerPolicy {
   }
   $script:RunnerPeakNow = Test-RunnerPeakNow $script:RunnerPolicy (Get-Date)
 }
+function Add-RunnerExecutionLog([string]$TaskId, [string]$Action, [string]$Summary, [string]$Files) {
+  if ($DryRun) { return }
+  try {
+    $p = Join-Path (Join-Path (Join-Path $Root "System") "logs") "execution.md"
+    $dir = Split-Path -Parent $p
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
+    $txt = ([string]$Summary).Replace("`r", ' ').Replace("`n", ' ').Trim()
+    if ($txt.Length -gt 240) { $txt = $txt.Substring(0, 237) + '...' }
+    $fileTxt = ([string]$Files).Replace("`r", ' ').Replace("`n", ' ').Trim()
+    $line = "- " + (Get-RunnerNowText) + " | " + $TaskId + " | " + $Action + $(if ($txt) { " " + $txt } else { '' }) + " | " + $fileTxt
+    [System.IO.File]::AppendAllText($p, ($line + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+  } catch { }
+}
 function Get-RunnerPrompt($Task, $Agent) {
   $id = [string](Get-TaskPilotProp $Task 'id' '')
   $title = [string](Get-TaskPilotProp $Task 'title' '')
@@ -437,6 +450,8 @@ function Invoke-RunnerTask($Task, $Agent) {
     $msg = 'Agent ' + $agentName + ' command not found on this machine'
     if ($DryRun) { [Console]::Out.WriteLine("TaskPilot-Runner: would BLOCK " + $id + " - " + $msg); return $false }
     $fx = Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = 'BLOCKED'; success = $false; missing = ($msg + '. Install the agent CLI or set TASKPILOT_' + ($agentId.ToUpperInvariant() -replace '[^A-Z0-9]','_') + '_COMMAND.'); message = $msg; output = '' }
+    try { Update-TaskPilotWorkLedgerForTask $Root $id 'BLOCKED' } catch { }
+    Add-RunnerExecutionLog $id 'BLOCKED' $msg ''
     [void](Sync-TaskPilotHandovers -Root $Root)
     [Console]::Out.WriteLine("TaskPilot-Runner: BLOCKED " + $id + " - " + $msg)
     Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | BLOCKED | " + $msg)
@@ -450,6 +465,8 @@ function Invoke-RunnerTask($Task, $Agent) {
     $msg = 'attempt budget reached (' + $usedAttempts + '/' + $maxAttempts + '); reopen the task or raise maxTaskAttempts in System/runner.json'
     if ($DryRun) { [Console]::Out.WriteLine("TaskPilot-Runner: would BLOCK " + $id + " - " + $msg); return $false }
     [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = 'BLOCKED'; success = $false; missing = $msg; message = $msg; output = '' })
+    try { Update-TaskPilotWorkLedgerForTask $Root $id 'BLOCKED' } catch { }
+    Add-RunnerExecutionLog $id 'BLOCKED' $msg ''
     [void](Sync-TaskPilotHandovers -Root $Root)
     Add-RunnerJournal $Root $id ([ordered]@{ at = (Get-RunnerNowText); phase = 'BLOCKED'; taskId = $id; reason = 'attempt budget'; attempts = $usedAttempts; maxAttempts = $maxAttempts })
     Write-RunnerLog ("- " + (Get-RunnerNowText) + " | " + $id + " | BLOCKED | " + $msg)
@@ -479,6 +496,7 @@ function Invoke-RunnerTask($Task, $Agent) {
   $cancelFile = Join-Path (Join-Path (Join-Path $Root "System") "state") ("cancel-" + $id + ".txt")
   if (Test-Path -LiteralPath $cancelFile) { Remove-Item -LiteralPath $cancelFile -Force -ErrorAction SilentlyContinue }
   $claim = Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerClaim -Context @{ id = $id; agentName = $agentName; model = $model }
+  try { Link-TaskPilotWorkInputsToTask $Root $Task } catch { }
   if (-not $script:RunnerWorkerMode) { $script:RunnerRunsToday = [int]$script:RunnerRunsToday + 1 }
   Add-RunnerJournal $Root $id ([ordered]@{ at = (Get-RunnerNowText); phase = 'START'; taskId = $id; attempt = [int](Get-TaskPilotProp $Task 'attempts' 0) + 1; agent = $agentId; model = $model; pid = $PID })
   $started = Get-Date
@@ -571,6 +589,9 @@ function Invoke-RunnerTask($Task, $Agent) {
     }
   }
   [void](Invoke-TaskPilotBoardTransaction -Root $Root -Mutator $script:RunnerFinish -Context @{ id = $id; state = $newState; success = $success; missing = $missing; message = $lastMsg; output = $outputVal; retryAfter = $retryAfter; session = $capturedSession })
+  $ledgerState = if ($newState -eq 'DONE' -or $newState -eq 'REVIEW') { 'DONE' } elseif ($newState -eq 'BLOCKED') { 'BLOCKED' } else { 'PENDING' }
+  try { Update-TaskPilotWorkLedgerForTask $Root $id $ledgerState $(if ($ledgerState -eq 'DONE') { $outputVal } else { '' }) } catch { }
+  Add-RunnerExecutionLog $id $newState $lastMsg $(if ($success) { $outputVal } else { '' })
   [void](Sync-TaskPilotHandovers -Root $Root)
   try {
     $nd = Join-Path (Join-Path (Join-Path $Root "System") "state") "hermes"
