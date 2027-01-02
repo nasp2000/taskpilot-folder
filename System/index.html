@@ -267,6 +267,8 @@
   .chip.path { color: #1749a8; background: #eef4ff; border-color: #cddcfb; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; gap: 1px; max-width: none; overflow: visible; }
   button.chip { font-family: inherit; cursor: pointer; }
   button.chip:hover { border-color: var(--accent); filter: brightness(1.12); }
+  .site-proposals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+  .site-proposals .chip { cursor: pointer; max-width: 100%; }
   .chip-link, .chip-dl { background: none; border: 0; padding: 0 2px; margin: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
   .chip-link { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 2px; }
   .chip-link:hover, .chip-dl:hover { background: rgba(31, 95, 214, .14); }
@@ -689,6 +691,7 @@
           <label for="f-sites">Search first: sites / sources (one per line)</label>
           <textarea id="f-sites" rows="4"></textarea>
           <span class="hint">Searched first, in this order.</span>
+          <div id="site-proposals" class="site-proposals hidden"></div>
         </div>
         <div class="fld hidden" id="notes-fld">
           <label for="f-notes">Additional notes <span class="hint">(optional)</span></label>
@@ -996,15 +999,15 @@
   },
   {
     "id": "materials",
-    "name": "Material sourcing",
+    "name": "Supplier / material sourcing",
     "type": "DOC",
     "tools": "Web search, Excel",
     "titleHint": "e.g. Source 316L stainless steel sheet 2 mm",
     "fields": [
       {
         "key": "material",
-        "label": "Material / component",
-        "placeholder": "e.g. 316L stainless steel sheet, 2 mm"
+        "label": "Item / material / component",
+        "placeholder": "e.g. 316L stainless steel sheet, 2 mm; or a standard electronic/mechanical part"
       },
       {
         "key": "specs",
@@ -1025,13 +1028,14 @@
       }
     ],
     "sites": [
+      "Local files/specs in Work/<folder>/ first",
       "Europages: https://www.europages.co.uk/",
       "Thomasnet: https://www.thomasnet.com/",
       "DirectIndustry: https://www.directindustry.com/",
-      "Alibaba: https://www.alibaba.com/",
-      "Official manufacturer / distributor sites found for this material"
+      "Official manufacturer / authorised distributor sites found for this item",
+      "Alibaba: https://www.alibaba.com/"
     ],
-    "instructions": "Find suppliers or sources for the material described in the fields above. Search the preferred sites listed under 'Search first' first, in the order given, then other reliable directories or manufacturer/distributor sites if needed. For each supplier record: name, country, website, contact, product/spec match, price or quote basis, MOQ, lead time, certifications and any red flags. Compare in a table and recommend the best 2 options with reasons. Mark unverified data as [unverified] and never invent prices. Expected output: Done/<folder>/T<n>_material_sourcing.docx and the comparison table in Done/<folder>/T<n>_material_sourcing.xlsx.",
+    "instructions": "Find suppliers or sources for the item, material or component described in the fields above. Search the preferred sites listed under 'Search first' first, in the order given, then other reliable directories or manufacturer/distributor sites if needed. For each supplier record: name, country, website, contact, product/spec match, price or quote basis, MOQ, lead time, certifications and any red flags. Compare in a table and recommend the best 2 options with reasons. Mark unverified data as [unverified] and never invent prices. Expected output: Done/<folder>/T<n>_material_sourcing.docx and the comparison table in Done/<folder>/T<n>_material_sourcing.xlsx.",
     "criteria": "At least 3 suppliers with source links; comparison table with price, MOQ, lead time and certifications; top 2 recommendation with reasons; no invented prices (mark unverified fields [unverified]).",
     "defaultFolder": "Search"
   },
@@ -1200,7 +1204,7 @@
   },
   {
     "id": "data-stats",
-    "name": "Data analysis & statistics (FreePlots)",
+    "name": "Data analysis & statistics",
     "type": "DOC",
     "tools": "FreePlots, Excel",
     "titleHint": "e.g. Process capability analysis of line 2 weight data",
@@ -1223,10 +1227,10 @@
       }
     ],
     "sites": [
-      "Local files in Work/<folder>/ first: do not upload company data to external sites",
-      "FreePlots assistant guide: System/Software/README.md (--mcp) / Help > Assistant for agents"
+      "Local files in Work/<folder>/ first; do not upload company data to external sites",
+      "Local analysis tools: FreePlots and/or Excel (see System/Software/README.md)"
     ],
-    "instructions": "Analyse the data file named in the fields above and answer the question. Use only local files and the declared tools (FreePlots via its MCP installed in System/Software — see System/Software/README.md — and/or Excel) — do not upload company data to external sites. Inspect columns, rows and missing values, run the analysis, and save the working data/chart as Done/<folder>/T<n>_<slug>.xlsx and/or .png and a short report as Done/<folder>/T<n>_<slug>.docx with method, results and limitations (assumptions, sample size, outliers). Expected output: report plus workbook/chart in Done/<folder>/.",
+    "instructions": "Analyse the data file named in the fields above and answer the question. Use only local files and the declared tools (FreePlots and/or Excel — see System/Software/README.md) and do not upload company data to external sites. Inspect columns, rows and missing values, run the requested analysis, and save the working data/chart as Done/<folder>/T<n>_<slug>.xlsx and/or .png plus a short Done/<folder>/T<n>_<slug>.docx report with method, results and limitations (assumptions, sample size, outliers). Expected output: report plus workbook/chart in Done/<folder>/.",
     "criteria": "Output uses the declared tool; data columns and sample size stated; results include numbers and a chart/table; assumptions, outliers and missing data noted; reproducible steps in the report.",
     "defaultFolder": "Excel"
   },
@@ -1270,26 +1274,26 @@
   },
   {
     "id": "datasheet-extract",
-    "name": "Datasheet / spec extraction",
+    "name": "Datasheet / specification extraction",
     "type": "DOC",
     "tools": "Excel, Web search",
     "defaultFolder": "Search",
-    "titleHint": "e.g. Extract specs from TDK B32xxx datasheet",
+    "titleHint": "e.g. Extract specs from a pump or component datasheet",
     "fields": [
       {
         "key": "part",
-        "label": "Part / series / manufacturer",
-        "placeholder": "e.g. Vishay MKP1848, TDK B32776"
+        "label": "Product / part / series / manufacturer",
+        "placeholder": "e.g. manufacturer, model, series or part number"
       },
       {
         "key": "file",
-        "label": "Datasheet file(s) in Work/<folder>/",
-        "placeholder": "e.g. B32776_datasheet.pdf"
+        "label": "Datasheet / spec file(s) in Work/<folder>/",
+        "placeholder": "e.g. datasheet.pdf, spec-sheet.docx"
       },
       {
         "key": "parameters",
-        "label": "Key parameters to extract (optional)",
-        "placeholder": "capacitance, rated voltage, tolerance, ESR/DF, ESL, ripple, temp range, lifetime, dimensions, terminals, certifications",
+        "label": "Key parameters to extract (optional; default: main technical/commercial specs)",
+        "placeholder": "e.g. dimensions, ratings, electrical/mechanical specs, materials, compliance, operating limits",
         "multiline": true
       },
       {
@@ -1300,87 +1304,87 @@
       }
     ],
     "sites": [
-      "Local datasheets in Work/<folder>/ first",
-      "Manufacturer official product pages / datasheets",
-      "Distributor pages (Mouser, DigiKey, Farnell, RS, TME) for extra data"
+      "Local datasheets/spec files in Work/<folder>/ first",
+      "Official manufacturer product pages / datasheets",
+      "Authorised distributor pages for extra data"
     ],
-    "instructions": "Extract the key parameters from the datasheet(s) named in the fields above. Search the preferred sources under 'Search first' first, in order. For each part build one row with: manufacturer, series/part number, dielectric, capacitance, rated voltage, tolerance, ESR/DF, ESL, ripple current, operating temperature range, lifetime/endurance, case size/dimensions, terminals/mounting, RoHS/REACH/AEC-Q200 status if stated, and source page. Quote values exactly with units; never guess missing values: mark [not stated]. Output: Done/<folder>/T<n>_datasheet_extract.xlsx (one row per part) and a short Done/<folder>/T<n>_datasheet_summary.docx with sources and gaps.",
-    "criteria": "Every extracted value has units and a source; missing fields [not stated]; one row per part; source page/version noted; no invented specs."
+    "instructions": "Extract the key parameters from the datasheet(s) named in the fields above. Search the preferred sources under 'Search first' first, in order. For each product or part build one row with the requested parameters; if no parameters are named, use the standard technical, electrical/mechanical, dimensional, environmental and compliance specifications for that product category. Quote values exactly with units; never guess missing values: mark [not stated]. Record the source page/version. Output: Done/<folder>/T<n>_datasheet_extract.xlsx (one row per product/part) and a short Done/<folder>/T<n>_datasheet_summary.docx with sources and gaps.",
+    "criteria": "Every extracted value has units and a source; missing fields [not stated]; one row per product/part; source page/version noted; no invented specs."
   },
   {
     "id": "cross-reference",
-    "name": "Component cross-reference",
+    "name": "Product / part cross-reference",
     "type": "DOC",
     "tools": "Web search, Excel",
     "defaultFolder": "Search",
-    "titleHint": "e.g. Replacement for EPCOS B32xxx 10 µF 900 V",
+    "titleHint": "e.g. Find an equivalent replacement for part X",
     "fields": [
       {
         "key": "target",
-        "label": "Target part / current spec",
-        "placeholder": "e.g. EPCOS B32776G8106K, 10 µF 900 V MKP"
+        "label": "Target product / part / current spec",
+        "placeholder": "e.g. current manufacturer, model/part number, key specs"
       },
       {
         "key": "requirements",
         "label": "Must-match requirements",
-        "placeholder": "capacitance, voltage, tolerance, ESR/ESL, ripple, size/footprint, terminals, temp range, lifetime, certifications",
+        "placeholder": "e.g. dimensions, ratings, interfaces, materials, certifications",
         "multiline": true
       },
       {
         "key": "constraints",
         "label": "Constraints / preferences",
-        "placeholder": "approved brands, second source, lead time, RoHS/REACH, AEC-Q200, cost target",
+        "placeholder": "e.g. budget, lead time, region, preferred brands",
         "multiline": true
       },
       {
         "key": "quantity",
         "label": "Quantity / application",
-        "placeholder": "e.g. 2000 pcs/yr, DC-link inverter"
+        "placeholder": "e.g. 50 units, replacement in existing equipment"
       }
     ],
     "sites": [
-      "Local inventory / current datasheets in Work/<folder>/",
-      "Manufacturer datasheets and cross-reference tools",
-      "Distributors: Mouser, DigiKey, Farnell, RS, TME, TTI"
+      "Local files/specs in Work/<folder>/ first",
+      "Official manufacturer product pages / datasheets",
+      "Authorised distributor cross-reference / product pages"
     ],
-    "instructions": "Find drop-in or approved alternatives for the target part using the fields above. Search the preferred sources under 'Search first' first, in order. Build a comparison table: candidate part, manufacturer, match/mismatch for each requirement (form, fit, function), key electrical differences, package/dimensions, certifications, lifecycle/EOL status, lead time/price basis if seen (mark [unverified]). Recommend the closest equivalent and a second source; list any parameter that needs bench validation. Output: Done/<folder>/T<n>_cross_reference.xlsx and Done/<folder>/T<n>_cross_reference_report.docx.",
+    "instructions": "Find equivalent, drop-in or approved alternatives for the target product/part using the fields above. Search the preferred sources under 'Search first' first, in order. Build a comparison table: candidate product/part, manufacturer, match/mismatch against each requirement (form, fit, function), key technical differences, dimensions/package, materials, certifications, lifecycle/EOL status, lead time and price basis if seen (mark [unverified]). Recommend the closest equivalent and a second source; list parameters that need testing or validation. Output: Done/<folder>/T<n>_cross_reference.xlsx and Done/<folder>/T<n>_cross_reference_report.docx.",
     "criteria": "Each candidate compared against every required parameter; mismatches explicit; sources linked and dated; nearest equivalent + second source recommended; no invented data or EOL claims without source."
   },
   {
     "id": "electrical-test",
-    "name": "Electrical test / QC summary",
+    "name": "Test / QC summary",
     "type": "DOC",
     "tools": "Excel, FreePlots",
     "defaultFolder": "Excel",
-    "titleHint": "e.g. Electrical test summary lot 2026-12-A",
+    "titleHint": "e.g. Test summary batch 2026-12-A",
     "fields": [
       {
         "key": "file",
-        "label": "Test data file in Work/<folder>/",
-        "placeholder": "e.g. Work/Excel/test_lot_A.xlsx"
+        "label": "Test / measurement data file in Work/<folder>/",
+        "placeholder": "e.g. test_results.csv, measurements.xlsx"
       },
       {
         "key": "limits",
-        "label": "Spec limits by parameter",
-        "placeholder": "e.g. C ±5%, DF ≤0.002, IR ≥ 10 GΩ, DWV 1.5×Ur 60 s, ESR ≤ 25 mΩ",
+        "label": "Acceptance limits by parameter",
+        "placeholder": "e.g. parameter, nominal, min/max, units; or reference spec",
         "multiline": true
       },
       {
         "key": "lot",
-        "label": "Lot / batch / shift",
-        "placeholder": "e.g. LOT-2026-12-28-A, line 2"
+        "label": "Lot / batch / shift / sample",
+        "placeholder": "e.g. lot 2026-12-A, line 2, shift B"
       },
       {
         "key": "passfail",
         "label": "Pass/fail rules (optional)",
-        "placeholder": "e.g. any failed parameter = FAIL; retest rules"
+        "placeholder": "e.g. all parameters within limits; out-of-limit = fail"
       }
     ],
     "sites": [
-      "Local test file in Work/<folder>/ and internal test spec first",
-      "FreePlots (in System/Software, --mcp — see System/Software/README.md) or Excel for calculations — no external upload"
+      "Local test file in Work/<folder>/ and internal test specification first",
+      "Local tools FreePlots and/or Excel for calculations (System/Software/README.md) — no external upload"
     ],
-    "instructions": "Analyse the electrical test data named above against the spec limits and pass/fail rules in the fields. Use local files and FreePlots/Excel only; do not upload company data. Compute per-parameter: n, pass/fail counts, yield %, min, max, mean, standard deviation, outliers; flag rows failing any limit; note missing values. Include the formulas used and assumptions. Output: Done/<folder>/T<n>_electrical_test_summary.xlsx (data + summary sheet) and Done/<folder>/T<n>_electrical_test_report.docx.",
+    "instructions": "Analyse the measurement/test data named above against the acceptance limits and rules in the fields. Use only local files and declared local tools; do not upload company data. Compute per-parameter: n, pass/fail counts, yield %, min, max, mean, standard deviation, outliers; flag rows failing any limit; note missing values. State formulas, acceptance rules and assumptions; list failing rows. Output: Done/<folder>/T<n>_test_qc_summary.xlsx (data + summary sheet) and Done/<folder>/T<n>_test_qc_report.docx.",
     "criteria": "Pass/fail per row and per parameter matches the stated limits; yield % and stats (n, min, max, mean, sd) shown; formulas and assumptions stated; failing rows listed; no external upload."
   },
   {
@@ -1511,36 +1515,36 @@
   },
   {
     "id": "tech-research",
-    "name": "Capacitor technology / market research",
+    "name": "Technology / market research",
     "type": "DOC",
     "tools": "Web search, Word",
     "defaultFolder": "Search",
-    "titleHint": "e.g. BOPP vs PEN film for 125 °C capacitors",
+    "titleHint": "e.g. Compare wireless sensor technologies for predictive maintenance",
     "fields": [
       {
         "key": "topic",
         "label": "Topic / question",
-        "placeholder": "e.g. BOPP vs PEN film for high-temperature capacitors, self-healing metallization, market trends",
+        "placeholder": "e.g. compare technologies, suppliers, materials or market options",
         "multiline": true
       },
       {
         "key": "scope",
         "label": "Scope / region / horizon",
-        "placeholder": "e.g. Europe, 2026-2030, film capacitors"
+        "placeholder": "e.g. Europe, 2026-2028, industrial use"
       },
       {
         "key": "use",
         "label": "Decision this supports",
-        "placeholder": "e.g. new product line, supplier strategy"
+        "placeholder": "e.g. product decision, sourcing strategy, investment"
       }
     ],
     "sites": [
-      "Manufacturer technology notes and whitepapers (TDK, Vishay, YAGEO/KEMET, Panasonic, Nichicon, Murata, Würth)",
-      "IEC standards (IEC 60384 series) / standards bodies",
-      "IEEE/technical papers and reputable industry publications",
-      "Local files in Work/<folder>/ first"
+      "Local files in Work/<folder>/ first",
+      "Official manufacturer / industry technical pages and whitepapers",
+      "Standards bodies and regulatory sources",
+      "Reputable industry publications, research firms and scientific papers"
     ],
-    "instructions": "Research the topic above using the preferred sources under 'Search first' first, in order. Produce a structured brief: key findings (with source + date), comparison table where relevant, implications for a capacitor manufacturer, risks and open questions. Cite every claim with a URL and access date; mark unverified statements; do not invent market numbers. Output: Done/<folder>/T<n>_tech_research.docx (optional .xlsx comparison).",
+    "instructions": "Research the topic above using the preferred sources under 'Search first' first, in order. Produce a structured brief: key findings (with source URL and access date), comparison table where relevant, implications for the organisation/products/operations, risks and open questions. Cite every claim with a URL and date; mark unverified statements; do not invent market numbers. Output: Done/<folder>/T<n>_tech_research.docx (optional .xlsx comparison).",
     "criteria": "Each finding cites a source URL and date; no invented figures; implications and open questions listed; clear distinction facts vs opinion."
   },
   {
@@ -1549,12 +1553,12 @@
     "type": "DOC",
     "tools": "Excel, Web search",
     "defaultFolder": "Search",
-    "titleHint": "e.g. Compare quotes — metallized BOPP film 4.5 µm",
+    "titleHint": "e.g. Compare quotes — 316L stainless steel sheet 2 mm",
     "fields": [
       {
         "key": "item",
         "label": "Material / component to buy",
-        "placeholder": "e.g. metallized BOPP film 4.5 µm, 1200 mm width"
+        "placeholder": "e.g. 316L stainless steel sheet 2 mm, 1000 x 2000 mm"
       },
       {
         "key": "specs",
@@ -1978,6 +1982,17 @@
         }
         if (!days.length) days = ['Mon'];
         return { enabled: mt.enabled !== false, days: days, time: hm(mt.time, '08:00') };
+      })(),
+      siteHistory: (function () {
+        var src = st.siteHistory && typeof st.siteHistory === 'object' && !Array.isArray(st.siteHistory) ? st.siteHistory : {};
+        var out = {};
+        Object.keys(src).forEach(function (k) {
+          if (!Array.isArray(src[k])) return;
+          var arr = [];
+          src[k].forEach(function (x) { var v = String(x || '').trim(); if (v && arr.indexOf(v) < 0) arr.push(v); });
+          if (arr.length) out[k] = arr.slice(-80);
+        });
+        return out;
       })()
     };
   }
@@ -2507,8 +2522,52 @@
       $('#f-review').checked = tpl.requiresReview === true;
     }
     form.dataset.prevTplDefault = tpl.defaultFolder || '';
+    renderSiteProposals(tpl.id);
   }
 
+  function collectSiteProposals(tplId) {
+    var tpl = TEMPLATE_BY_ID[tplId] || {};
+    var defaults = (tpl.sites || []).map(function (x) { return String(x || '').trim(); });
+    var out = [];
+    function add(x) {
+      var v = String(x || '').trim();
+      if (!v || defaults.indexOf(v) >= 0 || out.indexOf(v) >= 0) return;
+      out.push(v);
+    }
+    var hist = (DATA.settings.siteHistory && DATA.settings.siteHistory[tplId]) || [];
+    if (Array.isArray(hist)) hist.forEach(add);
+    DATA.tasks.forEach(function (t) {
+      if (t && t.template === tplId && Array.isArray(t.sites)) t.sites.forEach(add);
+    });
+    return out;
+  }
+  function renderSiteProposals(tplId) {
+    var box = $('#site-proposals');
+    if (!box) return;
+    var ta = $('#f-sites');
+    var current = (ta ? ta.value : '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    var props = collectSiteProposals(tplId).filter(function (x) { return current.indexOf(x) < 0; });
+    if (!props.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    box.innerHTML = '<span class="hint">Proposed from earlier searches (click to add):</span>' + props.map(function (s) {
+      return '<button type="button" class="chip" data-site-proposal="' + esc(s) + '" title="Add to Search first: ' + esc(s) + '">' + esc(s) + '</button>';
+    }).join('');
+  }
+  function rememberSites(tplId, sites) {
+    if (!tplId || tplId === 'blank') return;
+    var tpl = TEMPLATE_BY_ID[tplId] || {};
+    var defaults = (tpl.sites || []).map(function (x) { return String(x || '').trim(); });
+    var extras = [];
+    (sites || []).forEach(function (x) {
+      var v = String(x || '').trim();
+      if (v && defaults.indexOf(v) < 0 && extras.indexOf(v) < 0) extras.push(v);
+    });
+    if (!extras.length) return;
+    if (!DATA.settings.siteHistory || typeof DATA.settings.siteHistory !== 'object' || Array.isArray(DATA.settings.siteHistory)) DATA.settings.siteHistory = {};
+    var cur = Array.isArray(DATA.settings.siteHistory[tplId]) ? DATA.settings.siteHistory[tplId].slice() : [];
+    extras.forEach(function (v) { if (cur.indexOf(v) < 0) cur.push(v); });
+    DATA.settings.siteHistory[tplId] = cur.slice(-80);
+  }
   function composeTemplateRequest(tpl, fields, sites, notes) {
     var out = [tpl.instructions || ''];
     var fl = (tpl.fields || []).map(function (f) {
@@ -2526,6 +2585,18 @@
   }
 
   $('#f-agent').addEventListener('change', syncModelField);
+  $('#f-sites').addEventListener('input', function () { renderSiteProposals($('#f-template').value); });
+  $('#site-proposals').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button[data-site-proposal]');
+    if (!btn) return;
+    var val = btn.getAttribute('data-site-proposal') || '';
+    var ta = $('#f-sites');
+    var lines = ta.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (val && lines.indexOf(val) < 0) lines.push(val);
+    ta.value = lines.join('\n') + (lines.length ? '\n' : '');
+    ta.focus();
+    renderSiteProposals($('#f-template').value);
+  });
   $('#f-template').addEventListener('change', function () {
     var editing = form.dataset.editing === '1';
     var current = editing ? findTask($('#f-id').value) : null;
@@ -2611,6 +2682,7 @@
         tplFields[inputs[i].getAttribute('data-key')] = inputs[i].value.trim();
       }
       tplSites = $('#f-sites').value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+      rememberSites(tplId, tplSites);
       tplNotes = $('#f-notes').value.trim();
       requestVal = composeTemplateRequest(tpl, tplFields, tplSites, tplNotes);
     }
@@ -2909,7 +2981,8 @@
           updates: $('#s-updates').checked
         };
       })(),
-      maintenance: { enabled: maintEnabled, days: maintDays, time: maintTime }
+      maintenance: { enabled: maintEnabled, days: maintDays, time: maintTime },
+      siteHistory: DATA.settings.siteHistory || {}
     });
     setDirty(true);
     schedDlg.close();
