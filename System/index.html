@@ -342,14 +342,15 @@
   .site-foot .foot-credit a { color: #fff; font-weight: 700; font-size: 16px; text-decoration: none; }
   .site-foot .foot-credit a:hover { text-decoration: underline; }
   .site-foot .foot-since { color: #cfe0ff; font-size: 13.5px; font-weight: 500; display: inline; margin-left: 6px; }
-  .site-foot .foot-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px 18px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; }
-  .site-foot .foot-dev { text-align: left; margin: 0; color: #cfe0ff; font-size: 13.5px; }
-  .site-foot .foot-contrib { text-align: left; margin: 0; font-size: 13.5px; }
+  .site-foot .foot-bottom { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px 18px; margin-top: 0; font-size: 13px; }
+  .site-foot .foot-dev { grid-column: 1; text-align: left; margin: 0; color: #cfe0ff; font-size: 13.5px; justify-self: start; }
+  .site-foot .foot-contrib { grid-column: 3; text-align: right; margin: 0; font-size: 13.5px; justify-self: end; }
   .site-foot .foot-contrib a { color: #cfe0ff; text-decoration: none; }
   .site-foot .foot-contrib a:hover { text-decoration: underline; }
-  .site-foot .foot-brand { text-align: right; font-size: 13.5px; white-space: nowrap; }
+  .site-foot .foot-brand { grid-column: 2; display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 13.5px; line-height: 1.35; white-space: nowrap; }
   .site-foot .foot-brand a { color: #fff; font-weight: 650; text-decoration: none; }
   .site-foot .foot-brand a:hover { text-decoration: underline; }
+  .site-foot .foot-brand .foot-since { display: block; margin-left: 0; font-size: 12.5px; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
   .opt-group { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--surface); }
   .opt-group > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 10px 0; font-size: 13.5px; font-weight: 650; color: var(--ink); }
@@ -619,9 +620,9 @@
 <footer class="site-foot">
   <div class="wrap">
     <div class="foot-bottom">
-      <div class="foot-contrib"><a href="https://github.com/nasp2000/taskpilot-folder/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute on GitHub to help develop the project →</a></div>
       <span class="foot-dev">Developed by AI</span>
       <span class="foot-brand"><a href="https://github.com/nasp2000/taskpilot-folder" target="_blank" rel="noopener noreferrer">TaskPilot-folder</a><span class="foot-since">since 2026</span></span>
+      <div class="foot-contrib"><a href="https://github.com/nasp2000/taskpilot-folder/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute</a></div>
     </div>
   </div>
 </footer>
